@@ -123,3 +123,6 @@ dist
 
 # Temporary folder's contents
 tmp/*
+
+# Claude Code: local settings, hooks and notes
+.claude/*
