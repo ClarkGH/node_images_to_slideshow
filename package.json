@@ -7,14 +7,18 @@
     "start": "node src/server.ts",
     "test": "vitest run",
     "typecheck": "tsc",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@ffprobe-installer/ffprobe": "^2.0.0",
+    "cors": "^2.8.6",
     "express": "^5.3.0",
     "fluent-ffmpeg": "2.1.2",
-    "videoshow": "^0.1.12"
+    "multer": "^2.5.0",
+    "videoshow": "^0.1.12",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": "26.x"
@@ -30,8 +34,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/fluent-ffmpeg": "^2.1.28",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.16.0",

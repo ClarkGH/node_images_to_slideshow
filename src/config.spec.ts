@@ -1,29 +1,121 @@
+import os from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_PORT, readPort } from "./config.ts";
+import { DEFAULT_PORT, DEFAULTS, readConfig } from "./config.ts";
 
-describe("readPort", () => {
-  it("defaults to 4000 (Shotlify's dev server has 3000)", () => {
-    expect(readPort({})).toBe(DEFAULT_PORT);
-    expect(DEFAULT_PORT).not.toBe(3000);
+describe("readConfig defaults", () => {
+  it("runs locally with nothing set", () => {
+    expect(readConfig({})).toEqual({
+      port: DEFAULT_PORT,
+      jobsDir: path.join(os.tmpdir(), "slideshow-jobs"),
+      jobTtlMs: DEFAULTS.jobTtlSeconds * 1000,
+      queueCap: DEFAULTS.queueCap,
+      renderTimeoutMs: DEFAULTS.renderTimeoutSeconds * 1000,
+      allowedOrigin: "http://localhost:3000",
+    });
   });
 
-  it("treats a blank PORT as unset", () => {
-    expect(readPort({ PORT: "" })).toBe(DEFAULT_PORT);
-    expect(readPort({ PORT: "   " })).toBe(DEFAULT_PORT);
+  it("defaults to port 4000 and allows Shotlify's dev server (3000)", () => {
+    const config = readConfig({});
+
+    expect(config.port).toBe(4000);
+    expect(config.allowedOrigin).toBe("http://localhost:3000");
   });
 
+  it("treats blank values as unset", () => {
+    expect(readConfig({ PORT: " ", QUEUE_CAP: "", ALLOWED_ORIGIN: "  " }))
+      .toEqual(readConfig({}));
+  });
+});
+
+describe("PORT", () => {
   it.each([["1", 1], ["8080", 8080], ["65535", 65535], [" 5000 ", 5000]])(
     "reads %j as %i",
     (raw, port) => {
-      expect(readPort({ PORT: raw })).toBe(port);
+      expect(readConfig({ PORT: raw }).port).toBe(port);
     },
   );
 
   it.each(["0", "65536", "-1", "80.5", "1e3", "0x50", "abc", "40 00"])(
     "refuses %j with a message naming it",
     (raw) => {
-      expect(() => readPort({ PORT: raw })).toThrow(`got "${raw.trim()}"`);
+      expect(() => readConfig({ PORT: raw }))
+        .toThrow(`PORT must be a whole number 1-65535, got "${raw.trim()}"`);
     },
   );
+});
+
+describe("whole-number settings", () => {
+  it("reads seconds as milliseconds", () => {
+    const config = readConfig({
+      JOB_TTL_SECONDS: "60",
+      RENDER_TIMEOUT_SECONDS: "90",
+    });
+
+    expect(config.jobTtlMs).toBe(60_000);
+    expect(config.renderTimeoutMs).toBe(90_000);
+  });
+
+  it("allows a queue cap of 0 (no waiting: one job at a time)", () => {
+    expect(readConfig({ QUEUE_CAP: "0" }).queueCap).toBe(0);
+  });
+
+  it.each([
+    ["JOB_TTL_SECONDS", "0"],
+    ["JOB_TTL_SECONDS", "86401"],
+    ["RENDER_TIMEOUT_SECONDS", "0"],
+    ["QUEUE_CAP", "-2"],
+    ["QUEUE_CAP", "five"],
+  ])("refuses %s=%j, naming the setting", (name, raw) => {
+    expect(() => readConfig({ [name]: raw })).toThrow(`${name} must be`);
+  });
+});
+
+describe("ALLOWED_ORIGIN", () => {
+  it.each([
+    "https://shotlify.example.com",
+    "http://localhost:3000",
+    "https://slideshow-sigma.vercel.app",
+    "http://127.0.0.1:3000",
+    "http://[::1]:3000",
+  ])("accepts the single origin %s", (origin) => {
+    expect(readConfig({ ALLOWED_ORIGIN: origin }).allowedOrigin)
+      .toBe(origin);
+  });
+
+  it.each([
+    ["a wildcard", "*"],
+    ["a wildcard subdomain", "https://*.vercel.app"],
+    ["a trailing slash", "https://example.com/"],
+    ["a path", "https://example.com/app"],
+    ["no scheme", "example.com"],
+    ["another scheme", "ftp://example.com"],
+    ["two origins", "https://a.com,https://b.com"],
+  ])("refuses %s", (_, raw) => {
+    expect(() => readConfig({ ALLOWED_ORIGIN: raw }))
+      .toThrow("ALLOWED_ORIGIN must be one origin");
+  });
+});
+
+describe("JOBS_DIR", () => {
+  it("accepts an absolute folder", () => {
+    expect(readConfig({ JOBS_DIR: "/srv/jobs" }).jobsDir).toBe("/srv/jobs");
+  });
+
+  it("tidies an absolute path", () => {
+    expect(readConfig({ JOBS_DIR: "/srv/jobs/../jobs/" }).jobsDir)
+      .toBe("/srv/jobs");
+  });
+
+  it.each([
+    ["a relative path", "jobs"],
+    ["a dot path", "./jobs"],
+    ["the root", "/"],
+    ["the root, dressed up", "/srv/.."],
+  ])("refuses %s (startup clears old jobs inside it)", (_, raw) => {
+    expect(() => readConfig({ JOBS_DIR: raw }))
+      .toThrow("JOBS_DIR must be an absolute folder");
+  });
 });

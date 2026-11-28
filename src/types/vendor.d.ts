@@ -15,7 +15,6 @@ declare module "videoshow" {
   import type { EventEmitter } from "node:events";
 
   type Slideshow = EventEmitter & {
-    audio: (path: string) => Slideshow;
     save: (path: string) => Slideshow;
   };
 

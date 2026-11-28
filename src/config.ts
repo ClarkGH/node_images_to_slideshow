@@ -1,17 +1,105 @@
 /* Settings read from the environment. Pure: takes the env, returns
  * values or throws, so a bad setting stops startup with a clear message
- * instead of a server listening somewhere unexpected. */
+ * instead of a server running with a surprise. Every setting has a safe
+ * local default. */
+import os from "node:os";
+import path from "node:path";
+
+export type Config = {
+  port: number;
+  /* Where each job's folder lives. */
+  jobsDir: string;
+  /* How long a finished job (and its video) is kept. */
+  jobTtlMs: number;
+  /* Jobs allowed to wait; past it, new jobs get 503 queue_full. */
+  queueCap: number;
+  /* A render running longer than this is killed (render_timeout). */
+  renderTimeoutMs: number;
+  /* The one browser origin allowed to call the API (CORS). */
+  allowedOrigin: string;
+};
 
 /* 4000, not 3000: Shotlify's dev server has 3000. */
 export const DEFAULT_PORT = 4000;
 
-export const readPort = (env: NodeJS.ProcessEnv): number => {
-  const raw = env.PORT?.trim();
-  if (!raw) return DEFAULT_PORT;
-
-  const port = Number(raw);
-  if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
-    throw new Error(`PORT must be a whole number 1-65535, got "${raw}"`);
-  }
-  return port;
+export const DEFAULTS = {
+  jobsDir: path.join(os.tmpdir(), "slideshow-jobs"),
+  jobTtlSeconds: 30 * 60,
+  queueCap: 5,
+  renderTimeoutSeconds: 2 * 60,
+  allowedOrigin: "http://localhost:3000",
 };
+
+/* A whole number in [min, max], or `fallback` when unset or blank. */
+const wholeNumber = (
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number => {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || value < min || value > max) {
+    throw new Error(
+      `${name} must be a whole number ${min}-${max}, got "${raw}"`,
+    );
+  }
+  return value;
+};
+
+/* Real host names and IP addresses only. The URL parser itself accepts
+ * "https://*.vercel.app", so a wildcard has to be refused here. */
+const HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
+
+/* Exactly one http(s) origin: scheme, host and port, nothing else. A
+ * wildcard, a path or a trailing slash would make CORS too loose or
+ * never match. */
+const readOrigin = (env: NodeJS.ProcessEnv): string => {
+  const raw = env.ALLOWED_ORIGIN?.trim();
+  if (!raw) return DEFAULTS.allowedOrigin;
+  let origin: string | undefined;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol === "http:" || url.protocol === "https:") &&
+      HOST.test(url.hostname)) {
+      origin = url.origin;
+    }
+  } catch {
+    // Not a URL at all; reported below.
+  }
+  if (origin !== raw) {
+    throw new Error(
+      `ALLOWED_ORIGIN must be one origin like https://example.com, ` +
+        `got "${raw}"`,
+    );
+  }
+  return raw;
+};
+
+/* An absolute folder: startup clears old job folders inside it, so a
+ * relative path that resolves somewhere surprising isn't allowed. */
+const readJobsDir = (env: NodeJS.ProcessEnv): string => {
+  const raw = env.JOBS_DIR?.trim();
+  if (!raw) return DEFAULTS.jobsDir;
+  if (!path.isAbsolute(raw) || path.resolve(raw) === path.parse(raw).root) {
+    throw new Error(
+      `JOBS_DIR must be an absolute folder, not the root, got "${raw}"`,
+    );
+  }
+  return path.resolve(raw);
+};
+
+export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
+  port: wholeNumber(env, "PORT", DEFAULT_PORT, 1, 65535),
+  jobsDir: readJobsDir(env),
+  jobTtlMs:
+    wholeNumber(env, "JOB_TTL_SECONDS", DEFAULTS.jobTtlSeconds, 1, 86_400) *
+    1000,
+  queueCap: wholeNumber(env, "QUEUE_CAP", DEFAULTS.queueCap, 0, 1000),
+  renderTimeoutMs:
+    wholeNumber(env, "RENDER_TIMEOUT_SECONDS",
+      DEFAULTS.renderTimeoutSeconds, 1, 3600) * 1000,
+  allowedOrigin: readOrigin(env),
+});

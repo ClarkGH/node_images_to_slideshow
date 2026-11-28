@@ -29,10 +29,11 @@ Breaking one knowingly is Clark's call, never yours. Flag it instead.
 - `pnpm test` - vitest; specs are colocated `*.spec.ts`, HTTP through supertest on `createApp()`
 - `pnpm typecheck` - `tsc`, no output files
 - `pnpm lint` - ESLint flat config ([eslint.config.mjs](eslint.config.mjs)). No errors; keep it that way
+- `pnpm smoke` - starts the real server and renders real files with the bundled ffmpeg: a 12-frame mixed set must come back as a playable MP4, and bad input must get the right 4xx. The unit tests use a fake renderer, so this is the only check that a render works. Run it for any change to rendering.
 
 ## What "done" means
 
-`pnpm test` green, typecheck clean, lint with no errors. Hooks enforce all three (`.claude/settings.json`). Logic that can break silently (validation, file names, ffmpeg arguments) goes in a module with no Express, with a spec. If a check is red and you can't fix it in-scope, stop and say why. Don't weaken, skip, or delete a check to get green.
+`pnpm test` green, typecheck clean, lint with no errors, and `pnpm smoke` passing when rendering changed. Hooks enforce all four (`.claude/settings.json`). Logic that can break silently (validation, file names, ffmpeg arguments) goes in a module with no Express, with a spec. If a check is red and you can't fix it in-scope, stop and say why. Don't weaken, skip, or delete a check to get green.
 
 Check a real render, not just the tests: the output should play.
 
