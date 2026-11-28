@@ -80,6 +80,31 @@ const reject = (
     ? { ok: false, status, code }
     : { ok: false, status, code, index };
 
+export type ImageCheck =
+  | ({ ok: true; type: ImageType } & Dimensions)
+  | {
+    ok: false;
+    status: 400 | 413;
+    code: "unsupported_type" | "unreadable_header" | "too_many_pixels";
+  };
+
+/* One image's bytes, judged by their content: real type, a readable
+ * header, a picture under the pixel cap. Shared by the JSON endpoint and
+ * POST /jobs, so both refuse exactly the same files. */
+export const checkImage = (
+  bytes: Buffer,
+  maxPixels: number = LIMITS.maxPixels,
+): ImageCheck => {
+  const type = sniffType(bytes);
+  if (!type) return { ok: false, status: 400, code: "unsupported_type" };
+  const size = readDimensions(bytes, type);
+  if (!size) return { ok: false, status: 400, code: "unreadable_header" };
+  if (size.width * size.height > maxPixels) {
+    return { ok: false, status: 413, code: "too_many_pixels" };
+  }
+  return { ok: true, type, ...size };
+};
+
 /* Checks the whole body, stopping at the first problem. Order matters:
  * cheap checks on the request shape first, then each image from its
  * size to its type to its header. `limits` is LIMITS in the app; specs
@@ -113,14 +138,10 @@ export const validateImages = (
     if (total > limits.maxTotalBytes) {
       return reject(413, "total_too_large", index);
     }
-    const type = sniffType(decoded.bytes);
-    if (!type) return reject(400, "unsupported_type", index);
-    const size = readDimensions(decoded.bytes, type);
-    if (!size) return reject(400, "unreadable_header", index);
-    if (size.width * size.height > limits.maxPixels) {
-      return reject(413, "too_many_pixels", index);
-    }
-    valid.push({ bytes: decoded.bytes, type, ...size });
+    const image = checkImage(decoded.bytes, limits.maxPixels);
+    if (!image.ok) return reject(image.status, image.code, index);
+    const { type, width, height } = image;
+    valid.push({ bytes: decoded.bytes, type, width, height });
   }
   return { ok: true, images: valid };
 };

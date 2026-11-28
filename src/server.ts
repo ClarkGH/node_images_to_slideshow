@@ -1,9 +1,33 @@
-// Entry point: read the settings and listen. Everything else is in app.ts.
+// Entry point: read the settings, build the job store, queue and worker,
+// and listen. The worker is started here, not inside the app, so it can
+// become its own process if the queue ever moves to Redis.
+import { mkdirSync } from "node:fs";
+
 import { createApp } from "./app.ts";
 import { readConfig } from "./config.ts";
+import { createMemoryQueue } from "./queue.ts";
+import { renderWithVideoshow } from "./render.ts";
+import { createMemoryStore } from "./store.ts";
+import { startWorker } from "./worker.ts";
 
 const config = readConfig(process.env);
+mkdirSync(config.jobsDir, { recursive: true });
 
-createApp().listen(config.port, () => {
+const store = createMemoryStore();
+const queue = createMemoryQueue(config.queueCap);
+const worker = startWorker({
+  store,
+  queue,
+  render: renderWithVideoshow,
+  jobsDir: config.jobsDir,
+  ttlMs: config.jobTtlMs,
+  renderTimeoutMs: config.renderTimeoutMs,
+});
+
+const app = createApp({
+  jobs: { store, queue, jobsDir: config.jobsDir, kick: worker.kick },
+});
+
+app.listen(config.port, () => {
   console.log(`Server listening at http://localhost:${config.port}`);
 });

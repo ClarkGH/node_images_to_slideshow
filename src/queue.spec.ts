@@ -47,6 +47,17 @@ describe("createMemoryQueue", () => {
     expect(await queue.enqueue("c")).toBe(true);
   });
 
+  it("says whether there's room, without taking a place", async () => {
+    const queue = createMemoryQueue(1);
+    expect(await queue.hasRoom()).toBe(true);
+    await queue.enqueue("a");
+    expect(await queue.hasRoom()).toBe(true);
+    await queue.enqueue("b");
+
+    expect(await queue.hasRoom()).toBe(false);
+    expect(await queue.depth()).toBe(2);
+  });
+
   it("with a cap of 0, takes one job when idle and no more", async () => {
     const queue = createMemoryQueue(0);
 

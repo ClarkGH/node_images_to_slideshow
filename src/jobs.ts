@@ -1,0 +1,175 @@
+/* The job routes. For now: POST /jobs, which takes the frames and queues
+ * a render. The status and video routes arrive in 2.5. */
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import path from "node:path";
+
+import { type Request, type Response, Router } from "express";
+import multer from "multer";
+
+import { type JobCreated } from "./contract.ts";
+import { newJob } from "./job.ts";
+import { type Limits, LIMITS } from "./limits.ts";
+import { fileNameFor } from "./names.ts";
+import { jobPaths } from "./paths.ts";
+import { type JobQueue } from "./queue.ts";
+import { type JobStore } from "./store.ts";
+import {
+  checkFrameFields,
+  type Rejection,
+  retryAfterSeconds,
+  uploadRejection,
+} from "./upload.ts";
+import { checkImage } from "./validate.ts";
+
+export type JobsContext = {
+  store: JobStore;
+  queue: JobQueue;
+  jobsDir: string;
+  /* Tells the worker there's work (worker.kick). */
+  kick: () => void;
+  /* The clock; specs pass a fake. */
+  now?: () => number;
+  /* The real LIMITS; specs pass small ones. */
+  limits?: Limits;
+};
+
+/* Room for each part's multipart headers on top of the images. */
+const PART_OVERHEAD_BYTES = 1024;
+
+const send = (res: Response, rejection: Rejection) => {
+  const { status, code, index } = rejection;
+  res.status(status).json(index === undefined
+    ? { error: code }
+    : { error: code, index });
+};
+
+/* multer, writing each part into `dir` under a throwaway name (renamed
+ * once its content is known). Limits stop a too-big or too-long upload
+ * while it streams, not after. */
+const receive = (
+  req: Request,
+  res: Response,
+  dir: string,
+  limits: Limits,
+): Promise<Express.Multer.File[]> =>
+  new Promise((resolve, reject) => {
+    multer({
+      storage: multer.diskStorage({
+        destination: dir,
+        filename: (_req, _file, done) => done(null, `upload-${randomUUID()}`),
+      }),
+      limits: {
+        files: limits.maxFrames,
+        parts: limits.maxFrames,
+        fields: 0,
+        fileSize: limits.maxImageBytes,
+        fieldNameSize: 32,
+      },
+    }).any()(req, res, (error: unknown) => {
+      if (error) reject(error instanceof Error ? error : new Error("upload"));
+      else resolve(Array.isArray(req.files) ? req.files : []);
+    });
+  });
+
+/* Checks the received files, then gives each its frame name. Returns a
+ * rejection, or the frame count. */
+const placeFrames = async (
+  files: Express.Multer.File[],
+  framesDir: string,
+  limits: Limits,
+): Promise<Rejection | number> => {
+  const fields = checkFrameFields(
+    files.map((file) => file.fieldname), limits.maxFrames);
+  if (!fields.ok) return fields;
+
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (total > limits.maxTotalBytes) {
+    return { status: 413, code: "total_too_large" };
+  }
+
+  for (const [i, file] of files.entries()) {
+    const index = fields.indexes[i] ?? 0;
+    const image = checkImage(await readFile(file.path), limits.maxPixels);
+    if (!image.ok) return { status: image.status, code: image.code, index };
+    await rename(file.path,
+      path.join(framesDir, fileNameFor(index, image.type)));
+  }
+  return files.length;
+};
+
+export const jobsRouter = ({
+  store,
+  queue,
+  jobsDir,
+  kick,
+  now = Date.now,
+  limits = LIMITS,
+}: JobsContext): Router => {
+  const router = Router();
+  const uploadLimit = limits.maxTotalBytes +
+    limits.maxFrames * PART_OVERHEAD_BYTES;
+
+  /* Cheap refusals first, before a byte of upload is read: wrong kind of
+   * body, declared too big, or nowhere to queue it. Then the upload goes
+   * to its own job folder, which is deleted if anything is refused. */
+  router.post("/jobs", async (req, res) => {
+    if (!req.is("multipart/form-data")) {
+      send(res, { status: 415, code: "unsupported_body" });
+      return;
+    }
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > uploadLimit) {
+      send(res, { status: 413, code: "total_too_large" });
+      return;
+    }
+    const full = async () => {
+      res.setHeader("Retry-After",
+        String(retryAfterSeconds(await queue.depth())));
+      send(res, { status: 503, code: "queue_full" });
+    };
+    if (!(await queue.hasRoom())) {
+      await full();
+      return;
+    }
+
+    const id = randomUUID();
+    const paths = jobPaths(jobsDir, id);
+    await mkdir(paths.frames, { recursive: true });
+    // The folder is removed before any refusal is sent, so a response
+    // always means the request's work is over, nothing left mid-delete.
+    const discard = () => rm(paths.dir, { recursive: true, force: true });
+
+    let outcome: Rejection | "full" | number;
+    try {
+      const files = await receive(req, res, paths.frames, limits)
+        .catch((error: unknown) => uploadRejection(error));
+      outcome = Array.isArray(files)
+        ? await placeFrames(files, paths.frames, limits)
+        : files;
+      if (typeof outcome === "number") {
+        await store.create(newJob(id, outcome, now()));
+        // The queue may have filled while the frames uploaded.
+        if (!(await queue.enqueue(id))) {
+          await store.delete(id);
+          outcome = "full";
+        }
+      }
+    } catch (error) {
+      await discard();
+      throw error;
+    }
+
+    if (typeof outcome === "number") {
+      kick();
+      const body: JobCreated = { id, status: "queued" };
+      res.status(202).location(`/jobs/${id}`).json(body);
+      return;
+    }
+    await discard();
+    if (outcome === "full") await full();
+    else send(res, outcome);
+  });
+
+  return router;
+};

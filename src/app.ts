@@ -13,6 +13,7 @@ import express, {
 } from "express";
 
 import { RenderFailed, toErrorResponse } from "./errors.ts";
+import { type JobsContext, jobsRouter } from "./jobs.ts";
 import { BODY_LIMIT_BYTES } from "./limits.ts";
 import { fileNameFor } from "./names.ts";
 import { type Render, renderWithVideoshow } from "./render.ts";
@@ -22,12 +23,18 @@ import { withWorkDir } from "./workdir.ts";
 type AppOptions = {
   /* The renderer; tests pass a fake. */
   render?: Render;
+  /* The job store, queue and worker hookup. server.ts builds these (the
+   * worker lives outside the app); without them there are no /jobs
+   * routes, which keeps the old /slideshow specs simple. */
+  jobs?: JobsContext;
 };
 
 export const createApp = ({
   render = renderWithVideoshow,
+  jobs,
 }: AppOptions = {}): Express => {
   const app = express();
+  if (jobs) app.use(jobsRouter(jobs));
   app.use(express.json({ limit: BODY_LIMIT_BYTES }));
 
   /* Checked first (validateImages): a rejected request never touches the
