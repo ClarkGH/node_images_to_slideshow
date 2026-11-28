@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -192,6 +195,70 @@ describe("GET /jobs/:id and /jobs/:id/video", () => {
 
       expectNotFound(await request(app).get(url));
       expect(get).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("nothing is kept after a download", () => {
+    /* A deletion would happen just after the response ends, so wait a
+     * moment first: checking at once would pass even if it was coming. */
+    const stillThere = async (id: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return (await store.get(id)) !== null &&
+        existsSync(jobPaths(jobsDir, id).video);
+    };
+
+    it("deletes the job once the whole file is downloaded", async () => {
+      await request(app).get(`/jobs/${DONE}/video?download=1`);
+
+      await vi.waitFor(async () => {
+        expect(await store.get(DONE)).toBeNull();
+      });
+      expect(existsSync(jobPaths(jobsDir, DONE).dir)).toBe(false);
+      expectNotFound(await request(app).get(`/jobs/${DONE}`));
+    });
+
+    it("keeps it for playback, however many times", async () => {
+      await request(app).get(`/jobs/${DONE}/video`);
+      await request(app).get(`/jobs/${DONE}/video`)
+        .set("Range", "bytes=0-9");
+
+      expect(await stillThere(DONE)).toBe(true);
+    });
+
+    it("keeps it when a download only fetched part (Range)", async () => {
+      const response = await request(app)
+        .get(`/jobs/${DONE}/video?download=1`).set("Range", "bytes=0-9");
+
+      expect(response.status).toBe(206);
+      expect(await stillThere(DONE)).toBe(true);
+    });
+
+    it("keeps it when the download is cut off part way", async () => {
+      const BIG = "77777777-7777-4777-8777-777777777777";
+      await store.create(
+        finish(startRendering(newJob(BIG, 2, 0), 100), 200, TTL));
+      const { dir, video } = jobPaths(jobsDir, BIG);
+      await mkdir(dir, { recursive: true });
+      await writeFile(video, Buffer.alloc(20 * 1024 * 1024));
+      const server = app.listen(0);
+      const { port } = server.address() as AddressInfo;
+
+      // Hang up as soon as the first bytes arrive.
+      await new Promise<void>((resolve) => {
+        const req = http.get(
+          `http://127.0.0.1:${port}/jobs/${BIG}/video?download=1`,
+          (res) => {
+            res.once("data", () => {
+              req.destroy();
+              resolve();
+            });
+          });
+        req.on("error", () => resolve());
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      server.close();
+
+      expect(await stillThere(BIG)).toBe(true);
     });
   });
 });

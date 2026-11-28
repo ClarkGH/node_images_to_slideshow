@@ -7,6 +7,7 @@ import path from "node:path";
 import { type Request, type Response, Router } from "express";
 import multer from "multer";
 
+import { removeJob } from "./cleanup.ts";
 import { type JobCreated, type JobStatusResponse } from "./contract.ts";
 import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
@@ -227,6 +228,16 @@ export const jobsRouter = ({
         // Missing (a cleanup raced the request): 404. If the client left
         // mid-stream there's nobody to answer.
         if (error && !res.headersSent) notFound(res);
+        // Saved: the whole file went out (200, not a 206 part) on a
+        // download, so nothing is kept. Playback never deletes.
+        if (!error && download && res.statusCode === 200) {
+          removeJob(store, jobsDir, job.id)
+            .catch((cause: unknown) => {
+              console.error(`couldn't remove job ${job.id}:`, cause);
+            })
+            .finally(resolve);
+          return;
+        }
         resolve();
       });
     });

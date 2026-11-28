@@ -4,6 +4,7 @@
 import { mkdirSync } from "node:fs";
 
 import { createApp } from "./app.ts";
+import { startSweeper, wipeOrphans } from "./cleanup.ts";
 import { readConfig } from "./config.ts";
 import { createMemoryQueue } from "./queue.ts";
 import { renderWithVideoshow } from "./render.ts";
@@ -12,6 +13,11 @@ import { startWorker } from "./worker.ts";
 
 const config = readConfig(process.env);
 mkdirSync(config.jobsDir, { recursive: true });
+// Jobs live in memory, so any job folder on disk is from an earlier run.
+const orphans = await wipeOrphans(config.jobsDir);
+if (orphans.length > 0) {
+  console.log(`Removed ${orphans.length} job folder(s) from an earlier run`);
+}
 
 const store = createMemoryStore();
 const queue = createMemoryQueue(config.queueCap);
@@ -23,6 +29,8 @@ const worker = startWorker({
   ttlMs: config.jobTtlMs,
   renderTimeoutMs: config.renderTimeoutMs,
 });
+
+startSweeper({ store, jobsDir: config.jobsDir });
 
 const app = createApp({
   jobs: { store, queue, jobsDir: config.jobsDir, kick: worker.kick },
