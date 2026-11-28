@@ -5,6 +5,7 @@ import { stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 
+import cors from "cors";
 import express, {
   type Express,
   type NextFunction,
@@ -12,6 +13,7 @@ import express, {
   type Response,
 } from "express";
 
+import { DEFAULTS } from "./config.ts";
 import { RenderFailed, toErrorResponse } from "./errors.ts";
 import { type JobsContext, jobsRouter } from "./jobs.ts";
 import { BODY_LIMIT_BYTES } from "./limits.ts";
@@ -27,13 +29,40 @@ type AppOptions = {
    * worker lives outside the app); without them there are no /jobs
    * routes, which keeps the old /slideshow specs simple. */
   jobs?: JobsContext;
+  /* The one browser origin allowed to call the API (config). */
+  allowedOrigin?: string;
+};
+
+/* On every response. no-store: videos and statuses are personal and
+ * short-lived, so nothing along the way should keep a copy. No
+ * Cross-Origin-Resource-Policy: same-origin would stop Shotlify's
+ * <video> from loading the MP4 from this other origin. */
+const SECURITY_HEADERS = {
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
 };
 
 export const createApp = ({
   render = renderWithVideoshow,
   jobs,
+  allowedOrigin = DEFAULTS.allowedOrigin,
 }: AppOptions = {}): Express => {
   const app = express();
+  app.disable("x-powered-by");
+  /* First, so every answer has it, errors included: Shotlify can't read
+   * why a request failed without it. A list, not a string: cors then
+   * answers only that origin instead of sending it to everyone. It also
+   * answers preflights, which upload-progress listeners trigger. */
+  app.use(cors({
+    origin: [allowedOrigin],
+    methods: ["GET", "POST"],
+    exposedHeaders: ["Location", "Retry-After"],
+  }));
+  app.use((_req, res, next) => {
+    res.set(SECURITY_HEADERS);
+    next();
+  });
   if (jobs) app.use(jobsRouter(jobs));
   app.use(express.json({ limit: BODY_LIMIT_BYTES }));
 
@@ -70,6 +99,12 @@ export const createApp = ({
       res.type("video/mp4").setHeader("Content-Length", size);
       await pipeline(createReadStream(output), res);
     });
+  });
+
+  /* Anything no route answered: the contract's JSON, not Express's HTML
+   * page (which echoes the path back). */
+  app.use((_req, res) => {
+    res.status(404).json({ error: "not_found" });
   });
 
   /* Every error ends here: the details go to the server log, the client

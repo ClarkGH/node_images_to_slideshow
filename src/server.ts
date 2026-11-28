@@ -34,6 +34,7 @@ startSweeper({ store, jobsDir: config.jobsDir });
 
 const app = createApp({
   jobs: { store, queue, jobsDir: config.jobsDir, kick: worker.kick },
+  allowedOrigin: config.allowedOrigin,
 });
 
 app.listen(config.port, () => {

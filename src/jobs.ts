@@ -8,7 +8,11 @@ import { type Request, type Response, Router } from "express";
 import multer from "multer";
 
 import { removeJob } from "./cleanup.ts";
-import { type JobCreated, type JobStatusResponse } from "./contract.ts";
+import {
+  type Health,
+  type JobCreated,
+  type JobStatusResponse,
+} from "./contract.ts";
 import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
 import { fileNameFor } from "./names.ts";
@@ -191,6 +195,12 @@ export const jobsRouter = ({
   };
   const notFound = (res: Response) =>
     send(res, { status: 404, code: "not_found" });
+
+  /* For uptime checks: up, and how many jobs wait. */
+  router.get("/health", async (_req, res) => {
+    const body: Health = { status: "ok", queueDepth: await queue.depth() };
+    res.json(body);
+  });
 
   router.get("/jobs/:id", async (req, res) => {
     const job = await findLive(req.params.id);
