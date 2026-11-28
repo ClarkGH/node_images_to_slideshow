@@ -7,8 +7,8 @@ import path from "node:path";
 import { type Request, type Response, Router } from "express";
 import multer from "multer";
 
-import { type JobCreated } from "./contract.ts";
-import { newJob } from "./job.ts";
+import { type JobCreated, type JobStatusResponse } from "./contract.ts";
+import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
 import { fileNameFor } from "./names.ts";
 import { jobPaths } from "./paths.ts";
@@ -33,6 +33,15 @@ export type JobsContext = {
   /* The real LIMITS; specs pass small ones. */
   limits?: Limits;
 };
+
+/* What GET /jobs/:id says about a job: the contract's shape, nothing
+ * internal (no frame count, no timestamps but the expiry). */
+export const toStatusResponse = (job: Job): JobStatusResponse => ({
+  id: job.id,
+  status: job.status,
+  error: job.error,
+  expiresAt: job.expiresAt,
+});
 
 /* Room for each part's multipart headers on top of the images. */
 const PART_OVERHEAD_BYTES = 1024;
@@ -169,6 +178,58 @@ export const jobsRouter = ({
     await discard();
     if (outcome === "full") await full();
     else send(res, outcome);
+  });
+
+  /* A job a client may see: the id is checked first, so an id like
+   * "../../x" never reaches the store or a path; an expired job counts
+   * as gone even before the sweeper deletes it. */
+  const findLive = async (id: string): Promise<Job | null> => {
+    if (!isJobId(id)) return null;
+    const job = await store.get(id);
+    return job && !isExpired(job, now()) ? job : null;
+  };
+  const notFound = (res: Response) =>
+    send(res, { status: 404, code: "not_found" });
+
+  router.get("/jobs/:id", async (req, res) => {
+    const job = await findLive(req.params.id);
+    if (!job) {
+      notFound(res);
+      return;
+    }
+    res.json(toStatusResponse(job));
+  });
+
+  /* The video: streamed by sendFile, which answers Range requests, so a
+   * <video> element can seek. ?download=1 asks the browser to save it. A
+   * failed job has no video and never will: 404, not "not ready". */
+  router.get("/jobs/:id/video", async (req, res) => {
+    const job = await findLive(req.params.id);
+    if (!job || job.status === "failed") {
+      notFound(res);
+      return;
+    }
+    if (job.status !== "done") {
+      send(res, { status: 409, code: "not_ready" });
+      return;
+    }
+
+    const download = req.query.download === "1";
+    await new Promise<void>((resolve) => {
+      res.sendFile(jobPaths(jobsDir, job.id).video, {
+        headers: {
+          "Content-Type": "video/mp4",
+          ...(download
+            ? { "Content-Disposition": 'attachment; filename="slideshow.mp4"' }
+            : {}),
+        },
+      }, (error) => {
+        // Missing (a cleanup raced the request): 404. If the client left
+        // mid-stream there's nobody to answer.
+        if (error && !res.headersSent) notFound(res);
+        resolve();
+      });
+    });
   });
 
   return router;

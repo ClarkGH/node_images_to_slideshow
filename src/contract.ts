@@ -28,7 +28,8 @@ export const FailureCode = z.enum(["render_failed", "render_timeout"]);
  *     fields with gaps or repeats), unsupported_type, unreadable_header
  * 413 too_many_images, image_too_large, total_too_large, too_many_pixels
  * 415 unsupported_body (not multipart)
- * 404 not_found (unknown or expired job)   409 not_ready (no video yet)
+ * 404 not_found (unknown or expired job, or the video of a failed job:
+ *     there will never be one)   409 not_ready (no video yet; poll on)
  * 503 queue_full (with a Retry-After header)   500 internal */
 export const ErrorCode = z.enum([
   "bad_request",
