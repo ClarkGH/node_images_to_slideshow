@@ -1,4 +1,4 @@
-// Turns image files into an MP4. A function type, passed into createApp,
+// Turns image files into an MP4. A function type, passed into the worker,
 // so tests can use a fake and slice 6 can swap in its own ffmpeg pipeline.
 import path from "node:path";
 

@@ -24,9 +24,3 @@ export const LIMITS: Limits = {
   maxTotalBytes: MAX_TOTAL_BYTES,
   maxPixels: MAX_PIXELS,
 };
-
-/* The JSON body limit (Express's default is 100kb, too small for one
- * screenshot): the total in base64 (4 bytes for every 3), plus room for
- * each data-URL prefix and the JSON around them. */
-export const BODY_LIMIT_BYTES =
-  Math.ceil((MAX_TOTAL_BYTES * 4) / 3) + MAX_FRAMES * 64 + 64 * 1024;

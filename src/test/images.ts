@@ -48,6 +48,3 @@ export const jpegHeader = (
     ...segment(0xda, [3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0]),
     0xff, 0xd9,
   ]);
-
-export const dataUrl = (bytes: Buffer, mime = "image/jpeg"): string =>
-  `data:${mime};base64,${bytes.toString("base64")}`;
