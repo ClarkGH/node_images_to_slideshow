@@ -10,8 +10,11 @@
  * undefined: JSON.stringify drops undefined fields, which would change a
  * record's shape on the way through. */
 
-export type JobStatus = "queued" | "rendering" | "done" | "failed";
-export type FailureCode = "render_failed" | "render_timeout";
+import { type FailureCode, JOB_ID, type JobStatus } from "./contract.ts";
+
+/* The statuses and failure codes are the contract's (contract.ts), so
+ * what's stored and what clients are told can't disagree. */
+export type { FailureCode, JobStatus };
 
 export type Job = {
   /* A random UUID (crypto.randomUUID), never a counter. */
@@ -33,12 +36,9 @@ export class InvalidTransition extends Error {
   }
 }
 
-/* What crypto.randomUUID() makes: version 4, lowercase. Anything else
+/* The contract's job id: what crypto.randomUUID() makes. Anything else
  * (uppercase, other versions, "../x") is refused before it's ever used in
  * a path or a lookup. */
-const JOB_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
 export const isJobId = (text: string): boolean => JOB_ID.test(text);
 
 export const newJob = (id: string, frameCount: number, now: number): Job => {

@@ -8,7 +8,8 @@
     "test": "vitest run",
     "typecheck": "tsc",
     "lint": "eslint .",
-    "smoke": "node scripts/smoke.ts"
+    "smoke": "node scripts/smoke.ts",
+    "contract": "node scripts/contract.ts"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
