@@ -8,7 +8,7 @@ Shotlify's browser calls this API directly.
 ## How to use
 Run `pnpm install && pnpm start` (port 4000)
 
-This is half-done, might never be completed. You'll have to do the piping to connect this to Shotlify if you don't want to use FFmpeg in your terminal.
+You'll have to do the piping to connect this to Shotlify if you don't want to use FFmpeg in your terminal.
 
 ## Libs used
 1. [FluentFFmpeg](https://github.com/fluent-ffmpeg/node-fluent-ffmpeg)
