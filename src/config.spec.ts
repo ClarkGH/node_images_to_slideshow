@@ -99,8 +99,7 @@ describe("ALLOWED_ORIGIN", () => {
   });
 });
 
-/* The same cases as Shotlify's src/env/origin.spec.ts: the two repos
- * share this rule, so keep the lists the same. */
+/* Same cases as Shotlify's origin.spec.ts: keep them in sync. */
 describe("isOrigin", () => {
   it.each([
     "http://localhost:4000",

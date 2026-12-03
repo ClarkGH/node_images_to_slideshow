@@ -53,10 +53,8 @@ const wholeNumber = (
  * "https://*.vercel.app", so a wildcard has to be refused here. */
 const HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
 
-/* Exactly one http(s) origin: scheme, host and port, nothing else. A
- * wildcard, a path or a trailing slash would make CORS too loose or
- * never match. Shotlify has the same rule in src/env/origin.mjs (for its
- * CSP), with the same test cases: change one, change both. */
+/* Shotlify's src/env/origin.mjs has the same rule and test cases: change
+ * one, change both. */
 export const isOrigin = (raw: string): boolean => {
   try {
     const url = new URL(raw);
