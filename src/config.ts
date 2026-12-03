@@ -55,21 +55,23 @@ const HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i;
 
 /* Exactly one http(s) origin: scheme, host and port, nothing else. A
  * wildcard, a path or a trailing slash would make CORS too loose or
- * never match. */
+ * never match. Shotlify has the same rule in src/env/origin.mjs (for its
+ * CSP), with the same test cases: change one, change both. */
+export const isOrigin = (raw: string): boolean => {
+  try {
+    const url = new URL(raw);
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      HOST.test(url.hostname) &&
+      url.origin === raw;
+  } catch {
+    return false;
+  }
+};
+
 const readOrigin = (env: NodeJS.ProcessEnv): string => {
   const raw = env.ALLOWED_ORIGIN?.trim();
   if (!raw) return DEFAULTS.allowedOrigin;
-  let origin: string | undefined;
-  try {
-    const url = new URL(raw);
-    if ((url.protocol === "http:" || url.protocol === "https:") &&
-      HOST.test(url.hostname)) {
-      origin = url.origin;
-    }
-  } catch {
-    // Not a URL at all; reported below.
-  }
-  if (origin !== raw) {
+  if (!isOrigin(raw)) {
     throw new Error(
       `ALLOWED_ORIGIN must be one origin like https://example.com, ` +
         `got "${raw}"`,
