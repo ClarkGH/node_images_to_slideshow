@@ -27,13 +27,14 @@ Every setting comes from an environment variable and has a safe local default (t
 
 ## Running it with Shotlify locally
 
-Shotlify's dev server is on `http://localhost:3000`, which is also the default `ALLOWED_ORIGIN`, so the two work together with no settings:
+Shotlify's dev server is on `http://localhost:3000`, which is also the default `ALLOWED_ORIGIN`, so the API needs no settings. Shotlify needs to know where the API is: without `NEXT_PUBLIC_RENDER_API_URL`, its Create button stays off.
 
 ```bash
 # in node_images_to_slideshow
 pnpm start
 
-# in shotlify
+# in shotlify: add this line to .env.local once
+#   NEXT_PUBLIC_RENDER_API_URL="http://localhost:4000"
 pnpm dev
 ```
 

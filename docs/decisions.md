@@ -83,6 +83,8 @@ Storage comes first: a video on one server's disk is invisible to the others. Th
 
 A shared package between two repos means publishing and versioning for a handful of types. A copy is simpler, and the pinned schema turns drift into a failing test instead of a confusing bug in the browser.
 
+The rule for "one origin" is copied the same way. `isOrigin` in [config.ts](../src/config.ts) checks `ALLOWED_ORIGIN`; Shotlify has the same function for the API address it puts in its Content Security Policy. Both repos test it with the same list of cases, so a change to one shows up as a mismatch.
+
 ## Nothing is kept
 
 **Chose:** a job is deleted after its video is downloaded, when it expires, or at start-up if it's left over.
