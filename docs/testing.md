@@ -16,7 +16,7 @@ flowchart TB
 | **Pure logic** | The rules: a job's allowed changes, frame names, header parsing, every limit and its edge | Instant |
 | **HTTP** | Each route answers right, through real HTTP (supertest) on the app in memory. Renders are faked, so these run without ffmpeg | Fast |
 | **Real ffmpeg** | ffmpeg does what the code assumes: mixed shapes and formats become one video, a broken or disguised frame fails at once, a render really stops when told | Seconds |
-| **Smoke** | The whole thing end to end: upload → poll → a playable video, two jobs at once, bad input, a broken frame, traversal, expiry and deletion | About 20 seconds |
+| **Smoke** | The whole thing end to end: upload → poll → a playable video, real-size phone photos finishing quickly, two jobs at once, bad input, a broken frame, traversal, expiry and deletion | About 20 seconds |
 
 The fake renderer is why the HTTP layer is fast, and also why smoke exists: only smoke proves a render actually works.
 

@@ -29,7 +29,7 @@ Breaking one knowingly is Clark's call, never yours. Flag it instead.
 - `pnpm test` - vitest; specs are colocated `*.spec.ts`, HTTP through supertest on `createApp()`
 - `pnpm typecheck` - `tsc`, no output files
 - `pnpm lint` - ESLint flat config ([eslint.config.mjs](eslint.config.mjs)). No errors; keep it that way
-- `pnpm smoke` - starts the real server, worker and system ffmpeg (`FFMPEG_PATH`, default `ffmpeg`) with its own jobs folder: real frames go through upload → poll → video and must come back as a playable MP4; two jobs at once must each get their own video; bad input and traversal must get the right 4xx; a broken frame must fail fast; downloaded and expired jobs must be gone. The unit tests use a fake renderer, so this is the only check that a render works. Run it for any change to rendering or the job routes.
+- `pnpm smoke` - starts the real server, worker and system ffmpeg (`FFMPEG_PATH`, default `ffmpeg`) with its own jobs folder: real frames go through upload → poll → video and must come back as a playable MP4; real-size phone photos must finish quickly; two jobs at once must each get their own video; bad input and traversal must get the right 4xx; a broken frame must fail fast; downloaded and expired jobs must be gone. The unit tests use a fake renderer, so this is the only check that a render works. Run it for any change to rendering or the job routes.
 
 ## What "done" means
 

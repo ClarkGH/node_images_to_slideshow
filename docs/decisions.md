@@ -35,7 +35,14 @@ ffmpeg can't join frames of different shapes, so a 16:9 video capture next to a 
 **Chose:** build ffmpeg's argument list here, in one tested function, and run ffmpeg as one process per render.
 **Over:** the videoshow and fluent-ffmpeg libraries.
 
-videoshow started several ffmpeg processes and offered no way to stop them, so stopping a render meant hunting for processes by name. With one process we start ourselves, stopping it is one call, every input gets the same safety flags, and the whole render is one ffmpeg run instead of a step per frame.
+videoshow started several ffmpeg processes and offered no way to stop them, so stopping a render meant hunting for processes by name. With processes we start ourselves, one at a time, stopping a render is one call, and every input gets the same safety flags.
+
+## Two passes: fit each photo, then join
+
+**Chose:** shrink each photo onto the canvas in its own short ffmpeg run, one after another, then join the small frames in a final run that reads each one once.
+**Over:** one run that reads every full-size photo and repeats it for every video frame.
+
+One run holds every full-size photo in memory at once, so its memory grows with both the number of photos and their size. Repeating a photo for every video frame also decoded it again every frame, which made a slideshow of ordinary phone photos far too slow on a small server. With two passes, memory holds one full-size photo at a time, and each photo is decoded once.
 
 ## ffmpeg from the system
 

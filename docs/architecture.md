@@ -63,7 +63,8 @@ sequenceDiagram
   R-->>B: 202 { id, status: "queued" }
 
   W->>Q: take the next job
-  W->>F: one run: fit each frame to the canvas, join with crossfades
+  W->>F: fit each frame to the canvas, one at a time
+  W->>F: join the fitted frames with crossfades
   F->>D: slideshow.mp4
   W->>W: job is "done" (and gets an expiry time)
 

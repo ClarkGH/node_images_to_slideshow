@@ -1,5 +1,5 @@
-/* What one request may hold. Decided 2026-11-27; revisit the frame count
- * once slice 6 measures memory per frame. */
+/* What one request may hold. Decided 2026-11-27; the frame count was
+ * kept after slice 6 measured render memory and time per frame. */
 export const MAX_FRAMES = 30;
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 /* All images together. Bounds the memory one request can take, well

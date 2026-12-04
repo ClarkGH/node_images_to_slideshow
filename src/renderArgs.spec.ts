@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  buildRenderArgs, CANVAS, type RenderPlan, TIMING,
+  buildFitArgs, buildRenderArgs, CANVAS, type RenderPlan, TIMING,
 } from "./renderArgs.ts";
 
 const plan = (frames: string[], overrides: Partial<RenderPlan> = {}) => ({
@@ -34,11 +34,18 @@ describe("buildRenderArgs", () => {
       const options = args.slice(from, at);
       expect(options).toEqual(expect.arrayContaining([
         "-protocol_whitelist", "file", "-f", "image2",
-        "-pattern_type", "none", "-loop", "1",
+        "-pattern_type", "none",
       ]));
       expect(valuesAfter(options, "-protocol_whitelist")).toEqual(["file"]);
       from = at + 2;
     }
+  });
+
+  it("decodes each input once, never looping it", () => {
+    const args = buildRenderArgs(plan(three));
+
+    expect(args).not.toContain("-loop");
+    expect(args).not.toContain("-t");
   });
 
   it("takes the frames in order and writes the output last", () => {
@@ -76,16 +83,20 @@ describe("buildRenderArgs", () => {
     }
   });
 
-  it("gives every frame the same rate and pixel format", () => {
+  it("gives every frame the same pixel format and rate", () => {
     const graph = graphOf(buildRenderArgs(plan(three)));
 
-    expect(graph.match(/fps=25,format=yuv420p\[f\d\]/g)).toHaveLength(3);
+    expect(graph.match(/setsar=1,format=yuv420p,tpad=[^;]*,fps=25,/g))
+      .toHaveLength(3);
   });
 
   it("crossfades at whole-frame steps so the video is frames × seconds", () => {
     const args = buildRenderArgs(plan(three));
+    const holds = [...graphOf(args).matchAll(
+      /stop_duration=(\d+),fps=25,trim=duration=(\d+)\[f\d\]/g,
+    )].map((m) => [m[1], m[2]]);
 
-    expect(valuesAfter(args, "-t")).toEqual(["6", "6", "5"]);
+    expect(holds).toEqual([["6", "6"], ["6", "6"], ["5", "5"]]);
     expect(graphOf(args)).toContain(
       "[f0][f1]xfade=transition=fade:duration=1:offset=5[x1];" +
         "[x1][f2]xfade=transition=fade:duration=1:offset=10[x2];" +
@@ -96,7 +107,7 @@ describe("buildRenderArgs", () => {
   it("uses no crossfade for one frame", () => {
     const args = buildRenderArgs(plan(["/job/0001.png"]));
 
-    expect(valuesAfter(args, "-t")).toEqual(["5"]);
+    expect(graphOf(args)).toContain("trim=duration=5[f0]");
     expect(graphOf(args)).not.toContain("xfade");
     expect(graphOf(args)).toMatch(/\[f0\]null\[v\]$/);
   });
@@ -135,6 +146,43 @@ describe("buildRenderArgs", () => {
   ])("refuses %s", (_, overrides) => {
     expect(() => buildRenderArgs(plan(three, overrides)))
       .toThrow(RangeError);
+  });
+});
+
+describe("buildFitArgs", () => {
+  const args = buildFitArgs("/job/frames/0001.jpg", "/job/canvas-0001.png",
+    CANVAS);
+
+  it("reads the input as one local still image, set before -i", () => {
+    const options = args.slice(0, args.indexOf("-i"));
+
+    expect(options).toEqual(expect.arrayContaining([
+      "-protocol_whitelist", "file", "-f", "image2", "-pattern_type", "none",
+      "-xerror", "-nostdin",
+    ]));
+    expect(args).not.toContain("-loop");
+  });
+
+  it("fits and pads to the canvas, one frame, never overwriting", () => {
+    expect(valuesAfter(args, "-vf")).toEqual([
+      "scale=640:360:force_original_aspect_ratio=decrease," +
+        "pad=640:360:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1",
+    ]);
+    expect(valuesAfter(args, "-frames:v")).toEqual(["1"]);
+    expect(args.at(-2)).toBe("-n");
+  });
+
+  it("takes the input after -i and writes the output last", () => {
+    expect(valuesAfter(args, "-i")).toEqual(["/job/frames/0001.jpg"]);
+    expect(args.at(-1)).toBe("/job/canvas-0001.png");
+  });
+
+  it.each([
+    ["a relative input", "-y.jpg", "/job/out.png", CANVAS],
+    ["a relative output", "/job/in.jpg", "out.png", CANVAS],
+    ["an odd side", "/job/in.jpg", "/job/out.png", { width: 641, height: 360 }],
+  ])("refuses %s", (_, input, output, canvas) => {
+    expect(() => buildFitArgs(input, output, canvas)).toThrow(RangeError);
   });
 });
 
@@ -256,5 +304,33 @@ describe("buildRenderArgs (real ffmpeg)", () => {
 
     expect(result.code).not.toBe(0);
     expect(result.ms).toBeLessThan(10_000);
+  }, 60_000);
+
+  it("fits a 12 MP portrait photo onto the canvas as a PNG", async () => {
+    const output = path.join(dir, "fit-photo.png");
+
+    const result = await render(buildFitArgs(
+      make("photo.jpg", "3024x4032"), output, CANVAS,
+    ));
+
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(probe(output))
+      .toMatchObject({ codec_name: "png", width: 640, height: 360 });
+  }, 60_000);
+
+  it("fit refuses a playlist or a broken body at once", async () => {
+    const playlist = path.join(dir, "fit-playlist.png");
+    await writeFile(playlist,
+      "#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n");
+    const broken = path.join(dir, "fit-broken.png");
+    await writeFile(broken,
+      (await readFile(make("fit-whole.png", "320x180"))).subarray(0, 200));
+
+    for (const input of [playlist, broken]) {
+      const result = await render(buildFitArgs(input,
+        path.join(dir, `out-${path.basename(input)}`), CANVAS));
+      expect(result.code).not.toBe(0);
+      expect(result.ms).toBeLessThan(10_000);
+    }
   }, 60_000);
 });

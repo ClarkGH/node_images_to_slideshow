@@ -3,6 +3,8 @@
  * "done when", plus the basics:
  * - 12 frames (PNG and JPEG, three shapes) → 202 → poll → a playable
  *   640×360 MP4
+ * - six real-size phone photos (12 MP, both orientations) finish quickly:
+ *   each is decoded once, not once per video frame
  * - two jobs at once each come back as their own video
  * - bad input → the right 4xx, quickly; no route → JSON 404
  * - a frame that passes the header check but can't be decoded → the job
@@ -27,6 +29,8 @@ const SECONDS_PER_FRAME = 5;
 const TTL_SECONDS = 5;
 const RENDER_TIMEOUT_MS = 120_000;
 const REJECT_TIMEOUT_MS = 10_000;
+/* Decoding every photo once per video frame took longer than this. */
+const PHOTOS_TIMEOUT_MS = 15_000;
 
 /* Three shapes, both types: a capture, a phone photo, a portrait frame. */
 const SHAPES = ["1280x720", "1024x768", "720x1280"];
@@ -90,6 +94,15 @@ const main = async () => {
     }
     return files;
   };
+
+  const makePhotos = (count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const file = path.join(work, `photo-${i}.jpg`);
+      ffmpeg(["-f", "lavfi", "-i",
+        `testsrc2=size=${i % 2 ? "3024x4032" : "4032x3024"}`,
+        "-frames:v", "1", "-q:v", "3", file]);
+      return file;
+    });
 
   /* POST /jobs with files as frame-000, frame-001, … unless `fields`
    * names them differently. */
@@ -194,6 +207,17 @@ const main = async () => {
     check(video.size === "640×360", "640×360 canvas", video.size);
     check(Math.abs(video.seconds - 12 * SECONDS_PER_FRAME) <= 1,
       "about 60s long", `${video.seconds}s`);
+
+    // 1b. Real photo sizes.
+    const tPhotos = Date.now();
+    const photosId = await idOf(await upload(makePhotos(6)));
+    const photosOutcome = await waitDone(photosId);
+    const photosMs = Date.now() - tPhotos;
+    const photosVideo = await probe(photosId);
+    check(photosOutcome === "done" && photosVideo.size === "640×360" &&
+      Math.abs(photosVideo.seconds - 6 * SECONDS_PER_FRAME) <= 1 &&
+      photosMs < PHOTOS_TIMEOUT_MS,
+    "six 12 MP photos → a 30s video, quickly", `${photosMs}ms`);
 
     // 2. Two jobs at once: each its own video.
     const [a, b] = await Promise.all([upload(two), upload(three)]);
