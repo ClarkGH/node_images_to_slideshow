@@ -53,8 +53,11 @@ flowchart LR
 
 - **Never run through a shell.** Its arguments are a list, so a file name can't become a command.
 - **Local files only** (`-protocol_whitelist file`), so a crafted file can't make it fetch a URL.
-- **Images read as still images only** (`-f image2`), so a file can't make it switch to some other format.
-- **A time limit** stops a render that runs too long.
+- **Images read as still images only** (`-f image2`, with file-name patterns off), so a file can't make it switch to some other format, such as a playlist that points elsewhere.
+- **No user text in the filter graph.** It holds only numbers the server chose; file paths appear only as inputs and the output.
+- **A frame it can't decode stops the render at once** (`-xerror`), instead of being retried.
+- **A time limit** stops a render that runs too long, and the next render waits until ffmpeg has really exited.
+- **A current ffmpeg from the system,** checked at start-up, not a bundled build that falls behind on fixes.
 
 ## Responses
 
@@ -70,4 +73,4 @@ flowchart LR
 
 ## Dependencies
 
-- Dependency install scripts are blocked except for the two that make the bundled ffmpeg binaries executable, which were read before being allowed.
+- Dependency install scripts are blocked; none are allowed.

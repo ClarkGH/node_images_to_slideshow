@@ -14,6 +14,7 @@ describe("readConfig defaults", () => {
       queueCap: DEFAULTS.queueCap,
       renderTimeoutMs: DEFAULTS.renderTimeoutSeconds * 1000,
       allowedOrigin: "http://localhost:3000",
+      ffmpegPath: "ffmpeg",
     });
   });
 
@@ -146,5 +147,23 @@ describe("JOBS_DIR", () => {
   ])("refuses %s (startup clears old jobs inside it)", (_, raw) => {
     expect(() => readConfig({ JOBS_DIR: raw }))
       .toThrow("JOBS_DIR must be an absolute folder");
+  });
+});
+
+describe("FFMPEG_PATH", () => {
+  it.each([
+    ["a command name", "ffmpeg7", "ffmpeg7"],
+    ["an absolute path", "/usr/local/bin/ffmpeg", "/usr/local/bin/ffmpeg"],
+    ["padding", "  /opt/ffmpeg  ", "/opt/ffmpeg"],
+  ])("accepts %s", (_, raw, expected) => {
+    expect(readConfig({ FFMPEG_PATH: raw }).ffmpegPath).toBe(expected);
+  });
+
+  it.each([
+    ["a relative path", "bin/ffmpeg"],
+    ["a dot path", "./ffmpeg"],
+  ])("refuses %s", (_, raw) => {
+    expect(() => readConfig({ FFMPEG_PATH: raw }))
+      .toThrow("FFMPEG_PATH must be a command name or an absolute path");
   });
 });

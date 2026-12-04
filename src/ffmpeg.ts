@@ -1,6 +1,9 @@
 import {
-  type ChildProcess, spawn, type SpawnOptions,
+  type ChildProcess, execFile, spawn, type SpawnOptions,
 } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export type RunFfmpeg = (
   args: readonly string[],
@@ -66,3 +69,37 @@ export const createFfmpegRunner = (
       }
     });
   });
+
+const CHECK_TIMEOUT_MS = 10_000;
+
+/* Each listing line is "<flags> <name> …". xfade needs ffmpeg 4.3+. */
+const NEEDS = [
+  { list: "-filters", name: "xfade" },
+  { list: "-encoders", name: "libx264" },
+];
+
+/* Throws, for startup, if ffmpeg is missing or can't render. */
+export const checkFfmpeg = async (ffmpegPath: string): Promise<void> => {
+  for (const { list, name } of NEEDS) {
+    let stdout: string;
+    try {
+      ({ stdout } = await execFileAsync(ffmpegPath, ["-hide_banner", list], {
+        timeout: CHECK_TIMEOUT_MS,
+      }));
+    } catch (error) {
+      throw new Error(
+        `FFMPEG_PATH: couldn't run "${ffmpegPath}" (install ffmpeg, or ` +
+          `point FFMPEG_PATH at it)`,
+        { cause: error },
+      );
+    }
+    const found = stdout.split("\n")
+      .some((line) => line.trim().split(/\s+/)[1] === name);
+    if (!found) {
+      throw new Error(
+        `FFMPEG_PATH: "${ffmpegPath}" has no ${name}; ffmpeg 4.3+ with ` +
+          "libx264 is needed",
+      );
+    }
+  }
+};

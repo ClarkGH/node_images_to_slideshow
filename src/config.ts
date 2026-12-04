@@ -17,6 +17,7 @@ export type Config = {
   renderTimeoutMs: number;
   /* The one browser origin allowed to call the API (CORS). */
   allowedOrigin: string;
+  ffmpegPath: string;
 };
 
 /* 4000, not 3000: Shotlify's dev server has 3000. */
@@ -28,6 +29,7 @@ export const DEFAULTS = {
   queueCap: 5,
   renderTimeoutSeconds: 2 * 60,
   allowedOrigin: "http://localhost:3000",
+  ffmpegPath: "ffmpeg",
 };
 
 /* A whole number in [min, max], or `fallback` when unset or blank. */
@@ -91,6 +93,19 @@ const readJobsDir = (env: NodeJS.ProcessEnv): string => {
   return path.resolve(raw);
 };
 
+/* A bare name found on PATH, or an absolute path. A relative path would
+ * depend on where the server was started. */
+const readFfmpegPath = (env: NodeJS.ProcessEnv): string => {
+  const raw = env.FFMPEG_PATH?.trim();
+  if (!raw) return DEFAULTS.ffmpegPath;
+  if (!path.isAbsolute(raw) && raw.includes(path.sep)) {
+    throw new Error(
+      `FFMPEG_PATH must be a command name or an absolute path, got "${raw}"`,
+    );
+  }
+  return raw;
+};
+
 export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
   port: wholeNumber(env, "PORT", DEFAULT_PORT, 1, 65535),
   jobsDir: readJobsDir(env),
@@ -102,4 +117,5 @@ export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
     wholeNumber(env, "RENDER_TIMEOUT_SECONDS",
       DEFAULTS.renderTimeoutSeconds, 1, 3600) * 1000,
   allowedOrigin: readOrigin(env),
+  ffmpegPath: readFfmpegPath(env),
 });

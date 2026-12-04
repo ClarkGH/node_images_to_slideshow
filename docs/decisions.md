@@ -25,10 +25,24 @@ Order is the whole point of a slideshow, so it shouldn't depend on how a browser
 
 ## Every frame on one canvas
 
-**Chose:** before rendering, fit each frame onto the same landscape canvas, with black bars to fill.
+**Chose:** fit each frame onto the same landscape canvas, with black bars to fill.
 **Over:** passing frames to ffmpeg as they are.
 
-ffmpeg can't join frames of different shapes, so a 16:9 video capture next to a 4:3 phone photo (the most ordinary thing a user does) failed outright. Fitting each frame first fixes that, and it's the first piece of the planned rendering pipeline, not throwaway work.
+ffmpeg can't join frames of different shapes, so a 16:9 video capture next to a 4:3 phone photo (the most ordinary thing a user does) failed outright. Fitting each frame first fixes that.
+
+## Run ffmpeg directly
+
+**Chose:** build ffmpeg's argument list here, in one tested function, and run ffmpeg as one process per render.
+**Over:** the videoshow and fluent-ffmpeg libraries.
+
+videoshow started several ffmpeg processes and offered no way to stop them, so stopping a render meant hunting for processes by name. With one process we start ourselves, stopping it is one call, every input gets the same safety flags, and the whole render is one ffmpeg run instead of a step per frame.
+
+## ffmpeg from the system
+
+**Chose:** use the ffmpeg installed on the machine (or in the container), checked at start-up.
+**Over:** an ffmpeg downloaded as a package.
+
+The packaged build was years old: too old for the crossfade filter, and behind on fixes to the code that reads uploaded images. A system ffmpeg is current, and the container pins its version.
 
 ## Judge uploads by their bytes
 

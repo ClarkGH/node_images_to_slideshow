@@ -6,12 +6,15 @@ import { mkdirSync } from "node:fs";
 import { createApp } from "./app.ts";
 import { startSweeper, wipeOrphans } from "./cleanup.ts";
 import { readConfig } from "./config.ts";
+import { checkFfmpeg, createFfmpegRunner } from "./ffmpeg.ts";
 import { createMemoryQueue } from "./queue.ts";
-import { renderWithVideoshow } from "./render.ts";
+import { createRender } from "./render.ts";
+import { CANVAS, TIMING } from "./renderArgs.ts";
 import { createMemoryStore } from "./store.ts";
 import { startWorker } from "./worker.ts";
 
 const config = readConfig(process.env);
+await checkFfmpeg(config.ffmpegPath);
 mkdirSync(config.jobsDir, { recursive: true });
 // Jobs live in memory, so any job folder on disk is from an earlier run.
 const orphans = await wipeOrphans(config.jobsDir);
@@ -24,7 +27,11 @@ const queue = createMemoryQueue(config.queueCap);
 const worker = startWorker({
   store,
   queue,
-  render: renderWithVideoshow,
+  render: createRender({
+    run: createFfmpegRunner(config.ffmpegPath),
+    canvas: CANVAS,
+    timing: TIMING,
+  }),
   jobsDir: config.jobsDir,
   ttlMs: config.jobTtlMs,
   renderTimeoutMs: config.renderTimeoutMs,

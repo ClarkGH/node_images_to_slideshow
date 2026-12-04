@@ -1,13 +1,13 @@
 import { type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFfmpegRunner, type Spawn } from "./ffmpeg.ts";
+import { checkFfmpeg, createFfmpegRunner, type Spawn } from "./ffmpeg.ts";
 
 const fakeChild = () => {
   const child = Object.assign(new EventEmitter(), {
@@ -157,5 +157,49 @@ describe("createFfmpegRunner (real ffmpeg)", () => {
   it("rejects a binary that doesn't exist", async () => {
     await expect(createFfmpegRunner(path.join(dir, "no-ffmpeg"))([]))
       .rejects.toThrow("ENOENT");
+  });
+});
+
+describe("checkFfmpeg", () => {
+  let dir: string;
+  const fakeFfmpeg = async (filters: string) => {
+    const file = path.join(dir, `ffmpeg-${Math.random()}`);
+    await writeFile(file, [
+      "#!/bin/sh",
+      'if [ "$2" = "-filters" ]; then',
+      `  printf ' ... %s  V->V  x\\n' ${filters}`,
+      "else",
+      "  printf ' V..... libx264  H.264\\n'",
+      "fi",
+    ].join("\n"));
+    await chmod(file, 0o755);
+    return file;
+  };
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "ffmpeg-check-spec-"));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("passes for the system ffmpeg", async () => {
+    await expect(checkFfmpeg("ffmpeg")).resolves.toBeUndefined();
+  });
+
+  it("passes for an ffmpeg with xfade and libx264", async () => {
+    await expect(checkFfmpeg(await fakeFfmpeg("scale xfade pad")))
+      .resolves.toBeUndefined();
+  });
+
+  it("refuses an ffmpeg too old for xfade", async () => {
+    await expect(checkFfmpeg(await fakeFfmpeg("scale pad xfadeish")))
+      .rejects.toThrow("has no xfade");
+  });
+
+  it("says how to fix a missing ffmpeg", async () => {
+    await expect(checkFfmpeg(path.join(dir, "missing")))
+      .rejects.toThrow(/couldn't run .*install ffmpeg/);
   });
 });

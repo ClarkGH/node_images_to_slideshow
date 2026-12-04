@@ -3,7 +3,7 @@
 ## What you need
 
 - **Node 26** and **pnpm**. The TypeScript runs directly; there's no build step.
-- **ffmpeg comes with the install.** `pnpm install` downloads it as a package; nothing to install separately.
+- **ffmpeg 4.3 or newer, with libx264,** installed on the machine (`sudo apt install ffmpeg`, `brew install ffmpeg`). The server checks it at start-up and stops with a message if it's missing or too old.
 
 ```bash
 pnpm install
@@ -24,6 +24,7 @@ Every setting comes from an environment variable and has a safe local default (t
 | `JOB_TTL_SECONDS` | How long a finished job (and its video) is kept if nobody downloads it | A whole number of seconds |
 | `QUEUE_CAP` | How many jobs may wait while one renders; past it, uploads get `503 queue_full` | A whole number; `0` means one job at a time and none waiting |
 | `RENDER_TIMEOUT_SECONDS` | How long a render may run before it's stopped (`render_timeout`) | A whole number of seconds |
+| `FFMPEG_PATH` | Which ffmpeg to run | A command name found on the `PATH` (the default is `ffmpeg`), or an absolute path |
 
 ## Running it with Shotlify locally
 

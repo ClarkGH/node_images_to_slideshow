@@ -5,6 +5,8 @@
  *   640×360 MP4
  * - two jobs at once each come back as their own video
  * - bad input → the right 4xx, quickly; no route → JSON 404
+ * - a frame that passes the header check but can't be decoded → the job
+ *   fails quickly (render_failed), instead of ffmpeg spinning
  * - not-a-uuid and a raw ../ traversal → 404, the jobs folder untouched
  * - a finished job is gone after its TTL, and right after a download
  *
@@ -16,10 +18,10 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
-import ffprobeInstaller from "@ffprobe-installer/ffprobe";
-
 import { frameField } from "../src/contract.ts";
+
+/* The same ffmpeg the server will use. */
+const FFMPEG = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
 
 const SECONDS_PER_FRAME = 5;
 const TTL_SECONDS = 5;
@@ -51,8 +53,7 @@ const freePort = (): Promise<number> =>
   });
 
 const ffmpeg = (args: string[]) => {
-  const result = spawnSync(ffmpegInstaller.path,
-    ["-loglevel", "error", ...args]);
+  const result = spawnSync(FFMPEG, ["-loglevel", "error", ...args]);
   if (result.status !== 0) throw new Error(String(result.stderr));
 };
 
@@ -127,7 +128,7 @@ const main = async () => {
     const response = await fetch(`${url}/jobs/${id}/video${query}`);
     const file = path.join(work, `${id}.mp4`);
     await writeFile(file, Buffer.from(await response.arrayBuffer()));
-    const result = spawnSync(ffprobeInstaller.path, [
+    const result = spawnSync("ffprobe", [
       "-v", "error", "-show_entries",
       "stream=codec_name,width,height:format=duration", "-of", "json", file,
     ]);
@@ -224,6 +225,17 @@ const main = async () => {
     check(json.status === 415, "a JSON body → 415 unsupported_body");
     const old = await fetch(`${url}/slideshow`, { method: "POST" });
     check(old.status === 404, "the old /slideshow is gone → 404");
+    const broken = path.join(work, "broken.png");
+    const whole = twelve[0] ?? "";
+    await writeFile(broken, (await readFile(whole)).subarray(0, 200));
+    const tBroken = Date.now();
+    const brokenId = await idOf(await upload([whole, broken]));
+    const brokenOutcome = await waitDone(brokenId);
+    const brokenMs = Date.now() - tBroken;
+    check(brokenOutcome === "failed" &&
+      (await status(brokenId)).body.error === "render_failed" &&
+      brokenMs < REJECT_TIMEOUT_MS,
+    "an undecodable frame → render_failed, quickly", `${brokenMs}ms`);
 
     // 4. Traversal: 404, and the jobs folder untouched.
     const before = (await readdir(jobsDir)).sort().join();

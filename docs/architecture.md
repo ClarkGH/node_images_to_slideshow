@@ -63,8 +63,7 @@ sequenceDiagram
   R-->>B: 202 { id, status: "queued" }
 
   W->>Q: take the next job
-  W->>F: fit each frame to the canvas
-  W->>F: join the frames with crossfades
+  W->>F: one run: fit each frame to the canvas, join with crossfades
   F->>D: slideshow.mp4
   W->>W: job is "done" (and gets an expiry time)
 
@@ -103,8 +102,8 @@ If the browser never downloads the video, the sweeper deletes the job once it ex
 | | [paths.ts](../src/paths.ts) | The only place a job's file paths are built |
 | | [names.ts](../src/names.ts) | The name each frame is saved under |
 | Rendering | [render.ts](../src/render.ts) | Turns the frames into the MP4 |
-| | [canvas.ts](../src/canvas.ts) | Fits every frame onto one canvas first |
-| | [processes.ts](../src/processes.ts) | Stops a render's ffmpeg when a job runs too long |
+| | [renderArgs.ts](../src/renderArgs.ts) | Builds ffmpeg's argument list: canvas, crossfades, output |
+| | [ffmpeg.ts](../src/ffmpeg.ts) | Runs ffmpeg and stops it on demand; checks it at start-up |
 | Cleanup | [cleanup.ts](../src/cleanup.ts) | Deletes expired jobs, downloaded jobs, and leftovers at start-up |
 
 ## Reading the code
@@ -115,7 +114,7 @@ In this order, each file makes the next one easier:
 2. [job.ts](../src/job.ts): what a job is.
 3. [jobs.ts](../src/jobs.ts): the routes, top to bottom.
 4. [worker.ts](../src/worker.ts): how a job gets rendered.
-5. [render.ts](../src/render.ts) and [canvas.ts](../src/canvas.ts): what rendering actually does.
+5. [renderArgs.ts](../src/renderArgs.ts) and [ffmpeg.ts](../src/ffmpeg.ts): what rendering actually does.
 6. [cleanup.ts](../src/cleanup.ts): how nothing is kept.
 
 Every module with logic has a `.spec.ts` beside it; the spec is often the quickest way to see what a module is for.
