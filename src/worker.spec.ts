@@ -24,11 +24,13 @@ describe("startWorker", () => {
   let clock: number;
   const now = () => clock;
   const log = vi.fn();
+  const info = vi.fn();
 
   beforeEach(async () => {
     jobsDir = await mkdtemp(path.join(os.tmpdir(), "worker-spec-"));
     clock = 1000;
     log.mockReset();
+    info.mockReset();
   });
 
   afterEach(async () => {
@@ -44,6 +46,7 @@ describe("startWorker", () => {
     const queue = createMemoryQueue(cap);
     const worker = startWorker({
       store, queue, render, jobsDir, ttlMs: TTL, renderTimeoutMs, now, log,
+      info,
     });
     const add = async (id: string, names = ["0001.jpg", "0002.png"]) => {
       const { frames } = jobPaths(jobsDir, id);
@@ -78,8 +81,29 @@ describe("startWorker", () => {
     });
   });
 
+  it("logs the start and finish, with frames and time, to info", async () => {
+    const render: Render = async () => {
+      clock = 4000;
+      await Promise.resolve();
+    };
+    const { worker, add } = setup(render);
+    await add(A, ["0001.jpg", "0002.png", "0003.jpg"]);
+
+    worker.kick();
+    await worker.idle();
+
+    expect(info.mock.calls).toEqual([
+      [`job ${A} rendering 3 frame(s)`],
+      [`job ${A} done in 3000ms`],
+    ]);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it("marks a failed render render_failed and logs why", async () => {
-    const render: Render = () => Promise.reject(new Error("ffmpeg exit 1"));
+    const render: Render = () => {
+      clock = 1500;
+      return Promise.reject(new Error("ffmpeg exit 1"));
+    };
     const { store, worker, add } = setup(render);
     await add(A);
 
@@ -89,7 +113,8 @@ describe("startWorker", () => {
     expect(await store.get(A))
       .toMatchObject({ status: "failed", error: "render_failed" });
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("failed"), new Error("ffmpeg exit 1"));
+      `job ${A} failed after 500ms:`, new Error("ffmpeg exit 1"));
+    expect(info.mock.calls.flat().join()).not.toContain("done");
   });
 
   it("shows the job as rendering while the render runs", async () => {

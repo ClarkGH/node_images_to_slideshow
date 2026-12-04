@@ -25,6 +25,8 @@ export type WorkerDeps = {
   /* The clock; specs pass a fake. */
   now?: () => number;
   log?: (...args: unknown[]) => void;
+  /* Progress lines: stdout, so hosts don't file them as errors. */
+  info?: (line: string) => void;
 };
 
 export type Worker = {
@@ -45,6 +47,7 @@ export const startWorker = ({
   renderTimeoutMs,
   now = Date.now,
   log = console.error,
+  info = console.log,
 }: WorkerDeps): Worker => {
   let draining: Promise<void> | null = null;
   let stopped = false;
@@ -67,11 +70,15 @@ export const startWorker = ({
       timedOut = true;
       controller.abort();
     }, renderTimeoutMs);
+    const started = now();
+    info(`job ${id} rendering ${frames.length} frame(s)`);
     try {
       await render(frames, paths.video, controller.signal);
       await store.save(finish(rendering, now(), ttlMs));
+      info(`job ${id} done in ${now() - started}ms`);
     } catch (error) {
-      log(`job ${id} ${timedOut ? "timed out" : "failed"}:`, error);
+      log(`job ${id} ${timedOut ? "timed out" : "failed"} after ` +
+        `${now() - started}ms:`, error);
       const code = timedOut ? "render_timeout" : "render_failed";
       await store.save(fail(rendering, code, now(), ttlMs));
     } finally {
