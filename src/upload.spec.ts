@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import multer from "multer";
 import { describe, expect, it } from "vitest";
 
 import {
   checkFrameFields,
+  isServerError,
   retryAfterSeconds,
   SECONDS_PER_QUEUED_JOB,
   uploadRejection,
@@ -43,6 +48,28 @@ describe("checkFrameFields", () => {
     expect(checkFrameFields(fields, 2))
       .toEqual({ ok: false, status: 413, code: "too_many_images" });
     expect(checkFrameFields(fields, 3).ok).toBe(true);
+  });
+});
+
+describe("isServerError", () => {
+  it("is true for a real file-system error", () => {
+    let error: unknown;
+    try {
+      readFileSync(path.join(os.tmpdir(), "no-such-dir", "no-such-file"));
+    } catch (thrown) {
+      error = thrown;
+    }
+
+    expect(isServerError(error)).toBe(true);
+  });
+
+  it.each([
+    ["a multer limit", new multer.MulterError("LIMIT_FILE_SIZE", "frame-0")],
+    ["a malformed body", new Error("Unexpected end of form")],
+    ["a string", "upload"],
+    ["nothing", undefined],
+  ])("is false for %s", (_, error) => {
+    expect(isServerError(error)).toBe(false);
   });
 });
 

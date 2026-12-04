@@ -33,6 +33,12 @@ export const checkFrameFields = (
   return { ok: true, indexes };
 };
 
+/* The server's own failure while saving the upload (a full disk, a
+ * permission), not the client's: Node's file-system errors name the call
+ * that failed. Those are a 500, never a 400. */
+export const isServerError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "syscall" in error;
+
 /* multer's limit errors, as contract codes. A too-big file names its
  * frame when the field is a frame field. Anything unrecognized (a
  * malformed body, a newer multer code) is a plain bad_request. */

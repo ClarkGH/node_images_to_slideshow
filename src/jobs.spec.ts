@@ -1,6 +1,8 @@
+import fs from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +68,31 @@ describe("POST /jobs", () => {
     expect(await store.list()).toEqual([]);
     expect(kick).not.toHaveBeenCalled();
   };
+
+  describe("the server failing to save the upload", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("answers 500 internal, not the client's fault, and logs it",
+      async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.spyOn(fs, "createWriteStream").mockImplementation(() => {
+          const stream = new PassThrough();
+          process.nextTick(() => stream.emit("error", Object.assign(
+            new Error("no space left"), { code: "ENOSPC", syscall: "write" },
+          )));
+          return stream as unknown as fs.WriteStream;
+        });
+        const { app, store } = setup();
+
+        const response = await upload(app, [["frame-000", jpeg, "a.jpg"]]);
+
+        await expectRefused(response, store, 500, { error: "internal" });
+        expect(logged).toHaveBeenCalledWith(
+          expect.objectContaining({ code: "ENOSPC" }));
+      });
+  });
 
   describe("accepting a job", () => {
     it("answers 202 with the job, its Location, and queues it", async () => {

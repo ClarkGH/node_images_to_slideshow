@@ -21,6 +21,7 @@ import { type JobQueue } from "./queue.ts";
 import { type JobStore } from "./store.ts";
 import {
   checkFrameFields,
+  isServerError,
   type Rejection,
   retryAfterSeconds,
   uploadRejection,
@@ -157,7 +158,10 @@ export const jobsRouter = ({
     let outcome: Rejection | "full" | number;
     try {
       const files = await receive(req, res, paths.frames, limits)
-        .catch((error: unknown) => uploadRejection(error));
+        .catch((error: unknown) => {
+          if (isServerError(error)) throw error;
+          return uploadRejection(error);
+        });
       outcome = Array.isArray(files)
         ? await placeFrames(files, paths.frames, limits)
         : files;
@@ -239,8 +243,10 @@ export const jobsRouter = ({
         // mid-stream there's nobody to answer.
         if (error && !res.headersSent) notFound(res);
         // Saved: the whole file went out (200, not a 206 part) on a
-        // download, so nothing is kept. Playback never deletes.
-        if (!error && download && res.statusCode === 200) {
+        // download, so nothing is kept. Playback never deletes. Express
+        // answers HEAD here too, with a 200 and no file: that keeps it.
+        if (!error && download && req.method === "GET" &&
+          res.statusCode === 200) {
           removeJob(store, jobsDir, job.id)
             .catch((cause: unknown) => {
               console.error(`couldn't remove job ${job.id}:`, cause);

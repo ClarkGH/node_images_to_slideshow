@@ -225,6 +225,14 @@ describe("GET /jobs/:id and /jobs/:id/video", () => {
       expect(await stillThere(DONE)).toBe(true);
     });
 
+    it("keeps it after a HEAD request, which sends no file", async () => {
+      const response = await request(app)
+        .head(`/jobs/${DONE}/video?download=1`);
+
+      expect(response.status).toBe(200);
+      expect(await stillThere(DONE)).toBe(true);
+    });
+
     it("keeps it when a download only fetched part (Range)", async () => {
       const response = await request(app)
         .get(`/jobs/${DONE}/video?download=1`).set("Range", "bytes=0-9");
