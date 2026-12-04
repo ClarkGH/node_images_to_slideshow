@@ -14,3 +14,4 @@ The render API behind [Shotlify](https://github.com/ClarkGH/shotlify): images in
 - **[security.md](security.md)**: what's protected, and where.
 - **[testing.md](testing.md)**: the four test layers and how the tests themselves are checked.
 - **[configuration.md](configuration.md)**: running it, and every setting.
+- **[deploy.md](deploy.md)**: the container: what's in it, how it's built and checked.

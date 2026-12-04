@@ -27,6 +27,7 @@ pnpm test        # every spec
 pnpm typecheck   # tsc, no output files
 pnpm lint
 pnpm smoke       # the real server, end to end
+pnpm smoke:docker  # the same, inside the shipped image on one CPU
 ```
 
 The local Claude Code hooks run tests, typecheck and lint before any work is called done, and smoke too whenever a file that can break rendering has changed.

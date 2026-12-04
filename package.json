@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "lint": "eslint .",
     "smoke": "node scripts/smoke.ts",
+    "smoke:docker": "docker build --target test -t slideshow-api:test . && docker run --rm --cpus 1 --memory 512m --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,size=256m slideshow-api:test",
     "contract": "node scripts/contract.ts"
   },
   "dependencies": {

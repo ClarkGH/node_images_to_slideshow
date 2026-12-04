@@ -12,6 +12,8 @@ pnpm start
 
 The server listens on port 4000 by default (Shotlify's dev server uses 3000).
 
+No ffmpeg on the machine? Run it in Docker instead, which brings its own: see [deploy.md](deploy.md).
+
 ## Settings
 
 Every setting comes from an environment variable and has a safe local default (the defaults are in [config.ts](../src/config.ts)). Each is checked when the server starts: a bad value stops it with a message naming the setting, rather than letting it run with a surprise.

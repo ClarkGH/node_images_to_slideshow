@@ -6,9 +6,14 @@ API made in node.js that converts a list of images to an mp4, and returns the MP
 Shotlify's browser calls this API directly.
 
 ## How to use
-Run `pnpm install && pnpm start` (port 4000)
+Install ffmpeg (4.3 or newer, with libx264), then run `pnpm install && pnpm start` (port 4000)
+
+Or run it in Docker, which brings its own ffmpeg: `docker build --target runtime -t slideshow-api . && docker run --rm -p 4000:4000 slideshow-api`
 
 You'll have to do the piping to connect this to Shotlify if you don't want to use FFmpeg in your terminal.
+
+## Docs
+How it works, every route and error, and why it's built this way: [docs/INDEX.md](docs/INDEX.md).
 
 ## Legalese
 

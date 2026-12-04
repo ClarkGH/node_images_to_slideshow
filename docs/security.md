@@ -71,6 +71,13 @@ flowchart LR
 - **Nothing is kept.** A job and its files are deleted once downloaded, once expired, or at start-up if left over. There are no accounts and no database.
 - **Settings are checked at start-up.** A bad value (a wildcard origin, a relative or root jobs folder) stops the server with a clear message instead of running with a surprise.
 
+## Container
+
+- **Runs as an unprivileged user,** never root.
+- **Only what runs ships:** production dependencies and the app's source. No package manager, specs or test helpers.
+- **Base image pinned by digest,** so nothing changes underneath it without a deliberate update.
+- **Checked locked down:** the smoke check passes with no Linux capabilities, a read-only root filesystem and only `/tmp` writable.
+
 ## Dependencies
 
 - Dependency install scripts are blocked; none are allowed.
