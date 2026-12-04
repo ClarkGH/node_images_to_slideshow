@@ -10,11 +10,6 @@ Run `pnpm install && pnpm start` (port 4000)
 
 You'll have to do the piping to connect this to Shotlify if you don't want to use FFmpeg in your terminal.
 
-## Libs used
-1. [FluentFFmpeg](https://github.com/fluent-ffmpeg/node-fluent-ffmpeg)
-2. [VideoShow](https://github.com/h2non/videoshow)
-3. [ESlint](https://eslint.org/)
-
 ## Legalese
 
 ### ffMPEG GPL Stuff
