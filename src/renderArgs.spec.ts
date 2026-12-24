@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { Transition } from "./contract.ts";
 import {
   buildFitArgs, buildRenderArgs, CANVAS, FADE_OUT_SECONDS, type RenderPlan,
   TIMING,
@@ -13,6 +14,7 @@ import {
 
 const plan = (frames: string[], overrides: Partial<RenderPlan> = {}) => ({
   frames, output: "/job/video.mp4", canvas: CANVAS, timing: TIMING,
+  transition: "fade" as const,
   ...overrides,
 });
 
@@ -105,6 +107,18 @@ describe("buildRenderArgs", () => {
     );
   });
 
+  it("uses the plan's transition and seconds per frame", () => {
+    const args = buildRenderArgs(plan(three, {
+      transition: "circleopen",
+      timing: { ...TIMING, secondsPerFrame: 3 },
+    }));
+
+    expect(graphOf(args)).toContain(
+      "[f0][f1]xfade=transition=circleopen:duration=1:offset=3[x1];" +
+        "[x1][f2]xfade=transition=circleopen:duration=1:offset=6[x2];",
+    );
+  });
+
   it("uses no crossfade for one frame", () => {
     const args = buildRenderArgs(plan(["/job/0001.png"]));
 
@@ -187,6 +201,10 @@ describe("buildRenderArgs", () => {
     ["no crossfade", { timing: { ...TIMING, crossfadeSeconds: 0 } }],
     ["endless frames",
       { timing: { ...TIMING, secondsPerFrame: Infinity } }],
+    ["an xfade name that isn't offered",
+      { transition: "hblur" as Transition }],
+    ["filter syntax as the transition",
+      { transition: "fade:duration=9;[0:v]null" as Transition }],
   ])("refuses %s", (_, overrides) => {
     expect(() => buildRenderArgs(plan(three, overrides)))
       .toThrow(RangeError);
@@ -298,6 +316,19 @@ describe("buildRenderArgs (real ffmpeg)", () => {
       codec_name: "h264", width: 640, height: 360, pix_fmt: "yuv420p",
     });
     expect(video.duration).toBeCloseTo(15, 0);
+  }, 60_000);
+
+  it.each(Transition.options)("renders the %s transition", async (name) => {
+    const output = path.join(dir, `${name}.mp4`);
+
+    const result = await render(buildRenderArgs(plan(
+      [make(`${name}-1.png`, "160x90"), make(`${name}-2.jpg`, "160x90")],
+      { output, transition: name,
+        timing: { ...TIMING, secondsPerFrame: 3 } },
+    )));
+
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(probe(output).duration).toBeCloseTo(6, 0);
   }, 60_000);
 
   it("renders a single frame", async () => {

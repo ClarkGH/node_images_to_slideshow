@@ -10,7 +10,7 @@ import { checkFfmpeg, createFfmpegRunner } from "./ffmpeg.ts";
 import { createMemoryQueue } from "./queue.ts";
 import { createRender } from "./render.ts";
 import { LIMITS } from "./limits.ts";
-import { TIMING } from "./renderArgs.ts";
+import { PLAYBACK } from "./renderArgs.ts";
 import { createMemoryStore } from "./store.ts";
 import { startWorker } from "./worker.ts";
 
@@ -31,7 +31,7 @@ const worker = startWorker({
   render: createRender({
     run: createFfmpegRunner(config.ffmpegPath),
     canvas: config.canvas,
-    timing: TIMING,
+    playback: PLAYBACK,
   }),
   jobsDir: config.jobsDir,
   ttlMs: config.jobTtlMs,

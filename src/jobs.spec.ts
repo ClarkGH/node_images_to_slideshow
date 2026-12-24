@@ -8,7 +8,9 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "./app.ts";
-import { ErrorResponse, JobCreated } from "./contract.ts";
+import {
+  DEFAULT_SETTINGS, ErrorResponse, JobCreated,
+} from "./contract.ts";
 import { type Limits, LIMITS } from "./limits.ts";
 import { jobPaths } from "./paths.ts";
 import { createMemoryQueue, type JobQueue } from "./queue.ts";
@@ -290,6 +292,68 @@ describe("POST /jobs", () => {
 
         expect(response.status).toBe(202);
       });
+    });
+  });
+
+  describe("with settings", () => {
+    const withSettings = (app: ReturnType<typeof createApp>, text: string) =>
+      request(app).post("/jobs")
+        .field("settings", text).attach("frame-000", jpeg, "a.jpg");
+
+    it("saves the settings on the job", async () => {
+      const { app, store } = setup();
+      const settings = { secondsPerFrame: 3, transition: "circleopen" };
+
+      const response = await withSettings(app, JSON.stringify(settings));
+
+      expect(response.status).toBe(202);
+      const { id } = JobCreated.parse(response.body);
+      expect((await store.get(id))?.settings).toEqual(settings);
+    });
+
+    it("takes the settings after the frames too", async () => {
+      const { app, store } = setup();
+      const settings = { secondsPerFrame: 10, transition: "dissolve" };
+
+      const response = await request(app).post("/jobs")
+        .attach("frame-000", jpeg, "a.jpg")
+        .field("settings", JSON.stringify(settings));
+
+      const { id } = JobCreated.parse(response.body);
+      expect((await store.get(id))?.settings).toEqual(settings);
+    });
+
+    it("uses the defaults when none are sent", async () => {
+      const { app, store } = setup();
+
+      const response = await upload(app, [["frame-000", jpeg, "a.jpg"]]);
+
+      const { id } = JobCreated.parse(response.body);
+      expect((await store.get(id))?.settings).toEqual(DEFAULT_SETTINGS);
+    });
+
+    it.each([
+      ["settings that aren't offered",
+        JSON.stringify({ secondsPerFrame: 2, transition: "fade" })],
+      ["filter syntax in the transition",
+        JSON.stringify({ secondsPerFrame: 5, transition: "fade[x];[x]null" })],
+      ["broken JSON", "{"],
+      ["settings far too long", " ".repeat(1000)],
+    ])("refuses %s as bad_request", async (_, text) => {
+      const { app, store } = setup();
+
+      const response = await withSettings(app, text);
+
+      await expectRefused(response, store, 400, { error: "bad_request" });
+    });
+
+    it("refuses a second text field as bad_request", async () => {
+      const { app, store } = setup();
+
+      const response = await withSettings(app,
+        JSON.stringify(DEFAULT_SETTINGS)).field("extra", "x");
+
+      await expectRefused(response, store, 400, { error: "bad_request" });
     });
   });
 

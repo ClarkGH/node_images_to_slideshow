@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newJob } from "./job.ts";
 import { jobPaths } from "./paths.ts";
 import { createMemoryQueue } from "./queue.ts";
+import { type Settings } from "./contract.ts";
 import { type Render } from "./render.ts";
 import { createMemoryStore } from "./store.ts";
 import { startWorker } from "./worker.ts";
@@ -140,7 +141,7 @@ describe("startWorker", () => {
     async () => {
       let aborted = false;
       // Stops only when told to, like ffmpeg on a kill.
-      const render: Render = (_images, _output, signal) =>
+      const render: Render = (_images, _output, { signal } = {}) =>
         new Promise((_, reject) => {
           signal?.addEventListener("abort", () => {
             aborted = true;
@@ -184,7 +185,7 @@ describe("startWorker", () => {
   it("waits for a timed-out render to really stop before the next one",
     async () => {
       const events: string[] = [];
-      const render: Render = (_images, output, signal) => {
+      const render: Render = (_images, output, { signal } = {}) => {
         const id = path.basename(path.dirname(output));
         events.push(`start ${id}`);
         return new Promise((resolve, reject) => {
@@ -314,7 +315,7 @@ describe("startWorker with music", () => {
     await rm(jobsDir, { recursive: true, force: true });
   });
 
-  const run = async (music: "mp3" | "ogg" | null) => {
+  const run = async (music: "mp3" | "ogg" | null, settings?: Settings) => {
     const store = createMemoryStore();
     const queue = createMemoryQueue(5);
     const render = vi.fn<Render>(() => Promise.resolve());
@@ -325,7 +326,7 @@ describe("startWorker with music", () => {
     const { frames } = jobPaths(jobsDir, A);
     await mkdir(frames, { recursive: true });
     await writeFile(path.join(frames, "0001.jpg"), "x");
-    await store.create(newJob(A, 1, 0, music));
+    await store.create(newJob(A, 1, 0, { music, settings }));
     await queue.enqueue(A);
     worker.kick();
     await worker.idle();
@@ -336,15 +337,23 @@ describe("startWorker with music", () => {
     const { job, render } = await run("ogg");
 
     expect(job?.status).toBe("done");
-    expect(render.mock.calls[0]?.[3]).toEqual({
+    expect(render.mock.calls[0]?.[2]?.music).toEqual({
       file: jobPaths(jobsDir, A).music.ogg, type: "ogg",
     });
+  });
+
+  it("hands the render the job's own settings", async () => {
+    const settings = { secondsPerFrame: 8, transition: "pixelize" } as const;
+
+    const { render } = await run(null, settings);
+
+    expect(render.mock.calls[0]?.[2]?.settings).toEqual(settings);
   });
 
   it("renders silent when the job has no song", async () => {
     const { render } = await run(null);
 
-    expect(render.mock.calls[0]?.[3]).toBeNull();
+    expect(render.mock.calls[0]?.[2]?.music).toBeNull();
   });
 
   it("never lists the song as a frame", async () => {

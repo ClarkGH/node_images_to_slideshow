@@ -1,5 +1,5 @@
-/* The job routes. For now: POST /jobs, which takes the frames and queues
- * a render. The status and video routes arrive in 2.5. */
+/* The job routes: POST /jobs takes the frames (and a song) and queues a
+ * render; GET /jobs/:id reports on it; GET /jobs/:id/video streams it. */
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -13,6 +13,7 @@ import {
   type JobCreated,
   type JobStatusResponse,
   MUSIC_FIELD,
+  type Settings,
 } from "./contract.ts";
 import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
@@ -23,12 +24,13 @@ import {
   sniffAudio,
 } from "./music.ts";
 import { fileNameFor } from "./names.ts";
-import { jobPaths } from "./paths.ts";
+import { type JobPaths, jobPaths } from "./paths.ts";
 import { type JobQueue } from "./queue.ts";
 import { type JobStore } from "./store.ts";
 import {
   checkFrameFields,
   isServerError,
+  readSettings,
   type Rejection,
   retryAfterSeconds,
   uploadRejection,
@@ -76,14 +78,17 @@ const readAudioStart = async (file: string): Promise<Uint8Array> => {
 /* Room for each part's multipart headers on top of the images. */
 const PART_OVERHEAD_BYTES = 1024;
 
-
-
 const send = (res: Response, rejection: Rejection) => {
   const { status, code, index } = rejection;
   res.status(status).json(index === undefined
     ? { error: code }
     : { error: code, index });
 };
+
+/* Room for the settings JSON, with plenty to spare. */
+const MAX_SETTINGS_BYTES = 256;
+
+type Received = { files: Express.Multer.File[]; fields: unknown };
 
 /* multer, writing each part into `dir` under a throwaway name (renamed
  * once its content is known). Limits stop a too-big or too-long upload
@@ -93,7 +98,7 @@ const receive = (
   res: Response,
   dir: string,
   limits: Limits,
-): Promise<Express.Multer.File[]> =>
+): Promise<Received> =>
   new Promise((resolve, reject) => {
     multer({
       storage: multer.diskStorage({
@@ -103,14 +108,21 @@ const receive = (
       limits: {
         /* + 1: the song. Its own size is checked once it's in. */
         files: limits.maxFrames + 1,
-        parts: limits.maxFrames + 1,
-        fields: 0,
+        /* + 2: the song and the settings. */
+        parts: limits.maxFrames + 2,
+        fields: 1,
+        fieldSize: MAX_SETTINGS_BYTES,
         fileSize: Math.max(limits.maxImageBytes, limits.maxMusicBytes),
         fieldNameSize: 32,
       },
     }).any()(req, res, (error: unknown) => {
       if (error) reject(error instanceof Error ? error : new Error("upload"));
-      else resolve(Array.isArray(req.files) ? req.files : []);
+      else {
+        resolve({
+          files: Array.isArray(req.files) ? req.files : [],
+          fields: req.body as unknown,
+        });
+      }
     });
   });
 
@@ -168,6 +180,34 @@ const placeMusic = async (
   return type;
 };
 
+const isRejection = (value: unknown): value is Rejection =>
+  typeof value === "object" && value !== null && "code" in value;
+
+type Placed = {
+  frameCount: number;
+  music: AudioType | null;
+  settings: Settings;
+};
+
+/* Everything the upload held, checked and moved to where the worker
+ * reads it. Cheapest first: the settings, then the one song, then the
+ * frames. */
+const placeUpload = async (
+  { files, fields }: Received,
+  paths: JobPaths,
+  limits: Limits,
+): Promise<Rejection | Placed> => {
+  const settings = readSettings(fields);
+  if (settings === null) return { status: 400, code: "bad_request" };
+  const isSong = (file: Express.Multer.File) => file.fieldname === MUSIC_FIELD;
+  const music = await placeMusic(files.filter(isSong), paths.music, limits);
+  if (isRejection(music)) return music;
+  const frameCount = await placeFrames(
+    files.filter((file) => !isSong(file)), paths.frames, limits);
+  if (isRejection(frameCount)) return frameCount;
+  return { frameCount, music, settings };
+};
+
 export const jobsRouter = ({
   store,
   queue,
@@ -210,30 +250,19 @@ export const jobsRouter = ({
     // always means the request's work is over, nothing left mid-delete.
     const discard = () => rm(paths.dir, { recursive: true, force: true });
 
-    let outcome: Rejection | "full" | number;
+    let outcome: Rejection | "full" | Placed;
     try {
-      const files = await receive(req, res, paths.frames, limits)
+      const received = await receive(req, res, paths.frames, limits)
         .catch((error: unknown) => {
           if (isServerError(error)) throw error;
           return uploadRejection(error);
         });
-      let music: AudioType | null = null;
-      if (!Array.isArray(files)) {
-        outcome = files;
-      } else {
-        const songs = files.filter((file) => file.fieldname === MUSIC_FIELD);
-        const song = await placeMusic(songs, paths.music, limits);
-        if (song !== null && typeof song === "object") {
-          outcome = song;
-        } else {
-          music = song;
-          outcome = await placeFrames(
-            files.filter((file) => file.fieldname !== MUSIC_FIELD),
-            paths.frames, limits);
-        }
-      }
-      if (typeof outcome === "number") {
-        await store.create(newJob(id, outcome, now(), music));
+      outcome = isRejection(received)
+        ? received
+        : await placeUpload(received, paths, limits);
+      if (!isRejection(outcome)) {
+        const { frameCount, music, settings } = outcome;
+        await store.create(newJob(id, frameCount, now(), { music, settings }));
         // The queue may have filled while the frames uploaded.
         if (!(await queue.enqueue(id))) {
           await store.delete(id);
@@ -245,7 +274,7 @@ export const jobsRouter = ({
       throw error;
     }
 
-    if (typeof outcome === "number") {
+    if (outcome !== "full" && !isRejection(outcome)) {
       kick();
       const body: JobCreated = { id, status: "queued" };
       res.status(202).location(`/jobs/${id}`).json(body);

@@ -10,7 +10,13 @@
  * undefined: JSON.stringify drops undefined fields, which would change a
  * record's shape on the way through. */
 
-import { type FailureCode, JOB_ID, type JobStatus } from "./contract.ts";
+import {
+  DEFAULT_SETTINGS,
+  type FailureCode,
+  JOB_ID,
+  type JobStatus,
+  type Settings,
+} from "./contract.ts";
 import { type AudioType } from "./music.ts";
 
 /* The statuses and failure codes are the contract's (contract.ts), so
@@ -31,6 +37,8 @@ export type Job = {
   /* The uploaded song's type (it's saved as JobPaths.music[type]); null
    * for a silent video. */
   music: AudioType | null;
+  /* How the slideshow plays, from the upload (or the defaults). */
+  settings: Settings;
 };
 
 export class InvalidTransition extends Error {
@@ -49,7 +57,10 @@ export const newJob = (
   id: string,
   frameCount: number,
   now: number,
-  music: AudioType | null = null,
+  {
+    music = null,
+    settings = DEFAULT_SETTINGS,
+  }: { music?: AudioType | null; settings?: Settings } = {},
 ): Job => {
   if (!isJobId(id)) throw new Error(`newJob: "${id}" isn't a job id`);
   if (!Number.isInteger(frameCount) || frameCount < 1) {
@@ -64,6 +75,7 @@ export const newJob = (
     expiresAt: null,
     error: null,
     music,
+    settings,
   };
 };
 

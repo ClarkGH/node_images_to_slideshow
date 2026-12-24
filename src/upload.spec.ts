@@ -5,12 +5,15 @@ import path from "node:path";
 import multer from "multer";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_SETTINGS, SECONDS_PER_FRAME } from "./contract.ts";
+
 import {
   checkFrameFields,
   isServerError,
   retryAfterSeconds,
   SECONDS_PER_QUEUED_JOB,
   uploadRejection,
+  readSettings,
 } from "./upload.ts";
 
 describe("checkFrameFields", () => {
@@ -48,6 +51,57 @@ describe("checkFrameFields", () => {
     expect(checkFrameFields(fields, 2))
       .toEqual({ ok: false, status: 413, code: "too_many_images" });
     expect(checkFrameFields(fields, 3).ok).toBe(true);
+  });
+});
+
+describe("readSettings", () => {
+  /* multer's req.body has no prototype. */
+  const body = (fields: Record<string, unknown>) =>
+    Object.assign(Object.create(null) as object, fields);
+  const settings = (value: unknown) =>
+    body({ settings: JSON.stringify(value) });
+
+  it("uses the defaults when no field is sent", () => {
+    expect(readSettings(body({}))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("reads a valid settings field", () => {
+    expect(readSettings(settings({ secondsPerFrame: 3,
+      transition: "circleopen" })))
+      .toEqual({ secondsPerFrame: 3, transition: "circleopen" });
+  });
+
+  it.each(SECONDS_PER_FRAME)("takes %i seconds per frame", (seconds) => {
+    expect(readSettings(settings({ secondsPerFrame: seconds,
+      transition: "fade" }))?.secondsPerFrame).toBe(seconds);
+  });
+
+  it.each([
+    ["2 seconds (below the list)", { secondsPerFrame: 2, transition: "fade" }],
+    ["7 seconds (not in the list)",
+      { secondsPerFrame: 7, transition: "fade" }],
+    ["seconds as text", { secondsPerFrame: "5", transition: "fade" }],
+    ["an xfade name that isn't offered",
+      { secondsPerFrame: 5, transition: "hblur" }],
+    ["filter syntax in the transition",
+      { secondsPerFrame: 5, transition: "fade:duration=9;[0:v]null" }],
+    ["a missing transition", { secondsPerFrame: 5 }],
+    ["an extra key", { secondsPerFrame: 5, transition: "fade", fps: 60 }],
+    ["an array", [5, "fade"]],
+    ["null", null],
+  ])("refuses %s", (_, value) => {
+    expect(readSettings(settings(value))).toBeNull();
+  });
+
+  it.each([
+    ["broken JSON", body({ settings: "{secondsPerFrame:5" })],
+    ["another field name", body({ options: "{}" })],
+    ["a second field", body({ settings: JSON.stringify(DEFAULT_SETTINGS),
+      other: "x" })],
+    ["a repeated field (an array)", body({ settings: ["{}", "{}"] })],
+    ["no body at all", undefined],
+  ])("refuses %s", (_, fields) => {
+    expect(readSettings(fields)).toBeNull();
   });
 });
 

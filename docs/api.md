@@ -39,6 +39,27 @@ Add one more file named `music`, MP3 or Ogg, to give the video a soundtrack. Its
 curl -F frame-000=@first.png -F frame-001=@second.jpg -F music=@song.mp3 http://localhost:4000/jobs
 ```
 
+### Settings (optional)
+
+Add one text field named `settings` to choose how long each frame shows and how one frame turns into the next. It's JSON with both keys:
+
+```json
+{ "secondsPerFrame": 5, "transition": "fade" }
+```
+
+| Key | Allowed values |
+|---|---|
+| `secondsPerFrame` | `3`, `4`, `5`, `6`, `8` or `10` |
+| `transition` | `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `slideleft`, `circleopen`, `dissolve` or `pixelize` (ffmpeg's names) |
+
+Without the field, the video uses the values above: 5 seconds and a crossfade. The video runs frames × `secondsPerFrame`, transitions included. Anything else (a missing key, an extra key, a value not in the list) is `bad_request`.
+
+```bash
+curl -F frame-000=@first.png -F frame-001=@second.jpg \
+  --form-string 'settings={"secondsPerFrame":3,"transition":"circleopen"}' \
+  http://localhost:4000/jobs
+```
+
 ## GET /jobs/:id
 
 ```json
@@ -72,7 +93,7 @@ Every error is `{ "error": "<code>" }`, plus `"index"` (the frame, counting from
 
 | Status | Code | Meaning |
 |---|---|---|
-| 400 | `bad_request` | Not a usable upload (a part that isn't `frame-NNN` or `music`, more than one song, a text field, a broken body) |
+| 400 | `bad_request` | Not a usable upload (a part that isn't `frame-NNN` or `music`, more than one song, a text field other than `settings`, settings that aren't allowed, a broken body) |
 | 400 | `no_images` | No frames at all |
 | 400 | `invalid_order` | The frame names have a gap or a repeat |
 | 400 | `unsupported_type` | A frame isn't a PNG or JPEG (`index` says which) |

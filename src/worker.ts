@@ -81,7 +81,8 @@ export const startWorker = ({
     info(`job ${id} rendering ${frames.length} frame(s)`);
     try {
       const music = musicFor(queued);
-      await render(frames, paths.video, controller.signal, music);
+      await render(frames, paths.video,
+        { signal: controller.signal, music, settings: queued.settings });
       await store.save(finish(rendering, now(), ttlMs));
       info(`job ${id} done in ${now() - started}ms`);
     } catch (error) {

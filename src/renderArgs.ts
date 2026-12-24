@@ -1,16 +1,17 @@
 import path from "node:path";
 
+import { DEFAULT_SETTINGS, Transition } from "./contract.ts";
 import { type AudioType } from "./music.ts";
 
 export type Canvas = { width: number; height: number };
 
-export type Timing = {
-  secondsPerFrame: number;
-  crossfadeSeconds: number;
-  fps: number;
-};
+/* The server's half of the timing, the same for every job. */
+export type Playback = { crossfadeSeconds: number; fps: number };
 
-/* A song from MUSIC_DIR, already checked by its bytes (music.ts). */
+/* A job's timing: the server's plus the job's own secondsPerFrame. */
+export type Timing = Playback & { secondsPerFrame: number };
+
+/* The job's song, already checked by its bytes (music.ts). */
 export type Music = { file: string; type: AudioType };
 
 export type RenderPlan = {
@@ -18,15 +19,16 @@ export type RenderPlan = {
   output: string;
   canvas: Canvas;
   timing: Timing;
+  transition: Transition;
   /* null: a silent video. */
   music?: Music | null;
 };
 
 export const CANVAS: Canvas = { width: 640, height: 360 };
+export const PLAYBACK: Playback = { crossfadeSeconds: 1, fps: 25 };
 export const TIMING: Timing = {
-  secondsPerFrame: 5,
-  crossfadeSeconds: 1,
-  fps: 25,
+  ...PLAYBACK,
+  secondsPerFrame: DEFAULT_SETTINGS.secondsPerFrame,
 };
 
 /* Under one frame's length, so even a one-photo video has room for it. */
@@ -52,12 +54,16 @@ const checkCanvas = (who: string, { width, height }: Canvas): void => {
 };
 
 const checkPlan = (
-  { frames, output, canvas, timing, music }: RenderPlan,
+  { frames, output, canvas, timing, transition, music }: RenderPlan,
 ): void => {
   if (frames.length === 0) throw new RangeError("buildRenderArgs: no frames");
   checkPaths("buildRenderArgs",
     [...frames, output, ...(music ? [music.file] : [])]);
   checkCanvas("buildRenderArgs", canvas);
+  // It goes into the filter graph as text: only a known name may.
+  if (!Transition.safeParse(transition).success) {
+    throw new RangeError(`buildRenderArgs: unknown transition ${transition}`);
+  }
   const { secondsPerFrame, crossfadeSeconds, fps } = timing;
   if (!Number.isInteger(fps) || fps <= 0) {
     throw new RangeError("buildRenderArgs: fps must be a whole number > 0");
@@ -122,14 +128,19 @@ const musicChain = (input: number, seconds: number): string =>
   `[${input}:a]atrim=duration=${seconds},` +
   `afade=t=out:st=${seconds - FADE_OUT_SECONDS}:d=${FADE_OUT_SECONDS}[a]`;
 
-const filterGraph = (count: number, canvas: Canvas, timing: Timing): string => {
+const filterGraph = (
+  count: number,
+  canvas: Canvas,
+  timing: Timing,
+  transition: Transition,
+): string => {
   const chains = Array.from({ length: count }, (_, i) =>
     clipChain(i, canvas, timing.fps, clipSeconds(i, count, timing)));
   let last = "f0";
   for (let k = 1; k < count; k++) {
     const out = `x${k}`;
     chains.push(
-      `[${last}][f${k}]xfade=transition=fade:` +
+      `[${last}][f${k}]xfade=transition=${transition}:` +
         `duration=${timing.crossfadeSeconds}:` +
         `offset=${k * timing.secondsPerFrame}[${out}]`,
     );
@@ -160,8 +171,8 @@ export const buildFitArgs = (
 
 export const buildRenderArgs = (plan: RenderPlan): string[] => {
   checkPlan(plan);
-  const { frames, output, canvas, timing, music = null } = plan;
-  const video = filterGraph(frames.length, canvas, timing);
+  const { frames, output, canvas, timing, transition, music = null } = plan;
+  const video = filterGraph(frames.length, canvas, timing, transition);
   const seconds = frames.length * timing.secondsPerFrame;
   return [
     ...COMMON,

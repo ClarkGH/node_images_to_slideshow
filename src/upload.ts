@@ -1,7 +1,14 @@
 /* Rules for a POST /jobs upload that don't need the files' contents:
  * which frame each part is, and what multer's own limit errors mean.
  * Pure. Every rejection is a contract error code. */
-import { type ErrorCode, frameIndex, MUSIC_FIELD } from "./contract.ts";
+import {
+  DEFAULT_SETTINGS,
+  type ErrorCode,
+  frameIndex,
+  MUSIC_FIELD,
+  Settings,
+  SETTINGS_FIELD,
+} from "./contract.ts";
 
 export type Rejection = { status: number; code: ErrorCode; index?: number };
 
@@ -31,6 +38,26 @@ export const checkFrameFields = (
     indexes.every((index) => index < indexes.length);
   if (!complete) return { ok: false, ...reject(400, "invalid_order") };
   return { ok: true, indexes };
+};
+
+/* The upload's text fields (multer's req.body) as Settings. No fields:
+ * the defaults. Anything else must be exactly one SETTINGS_FIELD holding
+ * a Settings as JSON; otherwise null (bad_request). */
+export const readSettings = (fields: unknown): Settings | null => {
+  if (typeof fields !== "object" || fields === null) return null;
+  const names = Object.keys(fields);
+  if (names.length === 0) return DEFAULT_SETTINGS;
+  if (names.length !== 1 || names[0] !== SETTINGS_FIELD) return null;
+  const text: unknown = Object.values(fields)[0];
+  if (typeof text !== "string") return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const parsed = Settings.safeParse(json);
+  return parsed.success ? parsed.data : null;
 };
 
 /* The server's own failure while saving the upload (a full disk, a

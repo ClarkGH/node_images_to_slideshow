@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_SETTINGS } from "./contract.ts";
 import {
   fail,
   finish,
@@ -39,11 +40,18 @@ describe("newJob", () => {
       expiresAt: null,
       error: null,
       music: null,
+      settings: DEFAULT_SETTINGS,
     });
   });
 
   it("keeps the song a job names", () => {
-    expect(newJob(ID, 3, 1000, "ogg").music).toBe("ogg");
+    expect(newJob(ID, 3, 1000, { music: "ogg" }).music).toBe("ogg");
+  });
+
+  it("keeps the settings a job names", () => {
+    const settings = { secondsPerFrame: 3, transition: "dissolve" } as const;
+
+    expect(newJob(ID, 3, 1000, { settings }).settings).toEqual(settings);
   });
 
   it("takes ids made by crypto.randomUUID", () => {
