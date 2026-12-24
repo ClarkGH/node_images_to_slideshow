@@ -52,7 +52,7 @@ Add one text field named `settings` to choose how long each frame shows and how 
 | `secondsPerFrame` | `3`, `4`, `5`, `6`, `8` or `10` |
 | `transition` | `fade`, `fadeblack`, `fadewhite`, `wipeleft`, `slideleft`, `circleopen`, `dissolve` or `pixelize` (ffmpeg's names) |
 
-Without the field, the video uses the values above: 5 seconds and a crossfade. The video runs frames × `secondsPerFrame`, transitions included. Anything else (a missing key, an extra key, a value not in the list) is `bad_request`.
+Without the field, the video uses the example's values: 5 seconds and a crossfade. The video runs frames × `secondsPerFrame`, transitions included. Anything else (a missing key, an extra key, a value not in the list) is `bad_request`.
 
 ```bash
 curl -F frame-000=@first.png -F frame-001=@second.jpg \
