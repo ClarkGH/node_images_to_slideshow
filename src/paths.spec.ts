@@ -10,6 +10,10 @@ describe("jobPaths", () => {
       dir: `/srv/jobs/${ID}`,
       frames: `/srv/jobs/${ID}/frames`,
       video: `/srv/jobs/${ID}/slideshow.mp4`,
+      music: {
+        mp3: `/srv/jobs/${ID}/music.mp3`,
+        ogg: `/srv/jobs/${ID}/music.ogg`,
+      },
     });
   });
 

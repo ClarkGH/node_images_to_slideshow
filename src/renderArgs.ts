@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import { type AudioType } from "./music.ts";
+
 export type Canvas = { width: number; height: number };
 
 export type Timing = {
@@ -8,11 +10,16 @@ export type Timing = {
   fps: number;
 };
 
+/* A song from MUSIC_DIR, already checked by its bytes (music.ts). */
+export type Music = { file: string; type: AudioType };
+
 export type RenderPlan = {
   frames: readonly string[];
   output: string;
   canvas: Canvas;
   timing: Timing;
+  /* null: a silent video. */
+  music?: Music | null;
 };
 
 export const CANVAS: Canvas = { width: 640, height: 360 };
@@ -21,6 +28,9 @@ export const TIMING: Timing = {
   crossfadeSeconds: 1,
   fps: 25,
 };
+
+/* Under one frame's length, so even a one-photo video has room for it. */
+export const FADE_OUT_SECONDS = 2;
 
 /* yuv420p (needed for x264 and browsers) can't have odd sides. */
 const isEvenSide = (n: number) =>
@@ -41,9 +51,12 @@ const checkCanvas = (who: string, { width, height }: Canvas): void => {
   }
 };
 
-const checkPlan = ({ frames, output, canvas, timing }: RenderPlan): void => {
+const checkPlan = (
+  { frames, output, canvas, timing, music }: RenderPlan,
+): void => {
   if (frames.length === 0) throw new RangeError("buildRenderArgs: no frames");
-  checkPaths("buildRenderArgs", [...frames, output]);
+  checkPaths("buildRenderArgs",
+    [...frames, output, ...(music ? [music.file] : [])]);
   checkCanvas("buildRenderArgs", canvas);
   const { secondsPerFrame, crossfadeSeconds, fps } = timing;
   if (!Number.isInteger(fps) || fps <= 0) {
@@ -95,6 +108,20 @@ const clipChain = (i: number, canvas: Canvas, fps: number, seconds: number) =>
   `tpad=stop_mode=clone:stop_duration=${seconds},` +
   `fps=${fps},trim=duration=${seconds}[f${i}]`;
 
+/* The demuxer is forced from the sniffed type, so a file can't pick its
+ * own (an HLS playlist renamed .mp3 is never read as one). Looped
+ * forever; the filter cuts it to the video's length. */
+const musicInput = ({ file, type }: Music): string[] => [
+  "-protocol_whitelist", "file",
+  "-f", type,
+  "-stream_loop", "-1",
+  "-i", file,
+];
+
+const musicChain = (input: number, seconds: number): string =>
+  `[${input}:a]atrim=duration=${seconds},` +
+  `afade=t=out:st=${seconds - FADE_OUT_SECONDS}:d=${FADE_OUT_SECONDS}[a]`;
+
 const filterGraph = (count: number, canvas: Canvas, timing: Timing): string => {
   const chains = Array.from({ length: count }, (_, i) =>
     clipChain(i, canvas, timing.fps, clipSeconds(i, count, timing)));
@@ -133,17 +160,21 @@ export const buildFitArgs = (
 
 export const buildRenderArgs = (plan: RenderPlan): string[] => {
   checkPlan(plan);
-  const { frames, output, canvas, timing } = plan;
+  const { frames, output, canvas, timing, music = null } = plan;
+  const video = filterGraph(frames.length, canvas, timing);
+  const seconds = frames.length * timing.secondsPerFrame;
   return [
     ...COMMON,
     ...frames.flatMap((file) => stillInput(file, timing.fps)),
-    "-filter_complex", filterGraph(frames.length, canvas, timing),
+    ...(music ? musicInput(music) : []),
+    "-filter_complex",
+    music ? `${video};${musicChain(frames.length, seconds)}` : video,
     "-map", "[v]",
     "-c:v", "libx264",
     "-pix_fmt", "yuv420p",
     "-r", String(timing.fps),
+    ...(music ? ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] : ["-an"]),
     "-movflags", "+faststart",
-    "-an",
     "-n",
     output,
   ];

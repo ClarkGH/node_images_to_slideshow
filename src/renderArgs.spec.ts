@@ -7,7 +7,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  buildFitArgs, buildRenderArgs, CANVAS, type RenderPlan, TIMING,
+  buildFitArgs, buildRenderArgs, CANVAS, FADE_OUT_SECONDS, type RenderPlan,
+  TIMING,
 } from "./renderArgs.ts";
 
 const plan = (frames: string[], overrides: Partial<RenderPlan> = {}) => ({
@@ -129,6 +130,49 @@ describe("buildRenderArgs", () => {
     expect(valuesAfter(args, "-pix_fmt")).toEqual(["yuv420p"]);
     expect(valuesAfter(args, "-movflags")).toEqual(["+faststart"]);
     expect(args).toEqual(expect.arrayContaining(["-an", "-n", "-nostdin"]));
+  });
+
+  describe("with music", () => {
+    const song = { file: "/music/lullaby.mp3", type: "mp3" } as const;
+
+    it("reads the song after the frames, forced to its sniffed type", () => {
+      const args = buildRenderArgs(plan(three, { music: song }));
+      const last = args.lastIndexOf("-i");
+
+      expect(args[last + 1]).toBe(song.file);
+      expect(args.slice(last - 6, last)).toEqual([
+        "-protocol_whitelist", "file", "-f", "mp3", "-stream_loop", "-1",
+      ]);
+    });
+
+    it("cuts the looped song to the video and fades out its end", () => {
+      const graph = graphOf(buildRenderArgs(plan(three, { music: song })));
+
+      expect(graph).toContain(
+        `[3:a]atrim=duration=15,afade=t=out:st=${15 - FADE_OUT_SECONDS}:` +
+          `d=${FADE_OUT_SECONDS}[a]`,
+      );
+      expect(graph).not.toContain(song.file);
+    });
+
+    it("maps the song as AAC instead of -an", () => {
+      const args = buildRenderArgs(plan(three, { music: song }));
+
+      expect(valuesAfter(args, "-map")).toEqual(["[v]", "[a]"]);
+      expect(valuesAfter(args, "-c:a")).toEqual(["aac"]);
+      expect(args).not.toContain("-an");
+    });
+
+    it("is silent with null music, same as none", () => {
+      expect(buildRenderArgs(plan(three, { music: null })))
+        .toEqual(buildRenderArgs(plan(three)));
+    });
+
+    it("refuses a relative song path", () => {
+      expect(() => buildRenderArgs(plan(three, {
+        music: { file: "-lullaby.mp3", type: "mp3" },
+      }))).toThrow(RangeError);
+    });
   });
 
   it.each<[string, Partial<RenderPlan>]>([
@@ -265,6 +309,78 @@ describe("buildRenderArgs (real ffmpeg)", () => {
 
     expect(result.code).toBe(0);
     expect(probe(output).duration).toBeCloseTo(5, 0);
+  }, 60_000);
+
+  const tone = (name: string, seconds: number, codec: string) => {
+    const result = spawnSync("ffmpeg", [
+      "-loglevel", "error", "-f", "lavfi",
+      "-i", `sine=frequency=440:duration=${seconds}`,
+      "-c:a", codec, path.join(dir, name),
+    ]);
+    if (result.status !== 0) throw new Error(String(result.stderr));
+    return path.join(dir, name);
+  };
+  const audioOf = (file: string) => {
+    const result = spawnSync("ffprobe", [
+      "-v", "error", "-select_streams", "a:0",
+      "-show_entries", "stream=codec_name,duration", "-of", "json", file,
+    ]);
+    const json = JSON.parse(String(result.stdout)) as {
+      streams: { codec_name: string; duration: string }[];
+    };
+    const stream = json.streams[0];
+    return stream &&
+      { codec: stream.codec_name, duration: Number(stream.duration) };
+  };
+
+  it.each([
+    ["loops a song shorter than the video", "short.mp3", 3, "libmp3lame",
+      "mp3"],
+    ["cuts a song longer than the video", "long.mp3", 40, "libmp3lame",
+      "mp3"],
+    ["takes an Ogg song", "song.ogg", 4, "libvorbis", "ogg"],
+  ] as const)("%s, to the video's length", async (_, name, seconds, codec,
+    type) => {
+    const frames = [make(`${name}-1.png`, "160x90"),
+      make(`${name}-2.png`, "160x90"), make(`${name}-3.png`, "160x90")];
+    const output = path.join(dir, `${name}.mp4`);
+
+    const result = await render(buildRenderArgs(plan(frames, {
+      output, music: { file: tone(name, seconds, codec), type },
+    })));
+
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(probe(output).duration).toBeCloseTo(15, 0);
+    const audio = audioOf(output);
+    expect(audio?.codec).toBe("aac");
+    expect(audio?.duration).toBeCloseTo(15, 0);
+  }, 60_000);
+
+  it("never follows an HLS playlist named .mp3", async () => {
+    let connections = 0;
+    const server = net.createServer((socket) => {
+      connections++;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const { port } = server.address() as net.AddressInfo;
+    const playlist = path.join(dir, "playlist.mp3");
+    await writeFile(playlist,
+      `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n` +
+        `http://127.0.0.1:${port}/x.ts\n#EXT-X-ENDLIST\n`);
+
+    const result = await render(buildRenderArgs(plan(
+      [make("tune.png", "160x90")],
+      { output: path.join(dir, "playlist-song.mp4"),
+        music: { file: playlist, type: "mp3" } },
+    )));
+    await new Promise((resolve) => server.close(resolve));
+
+    expect(result.code).not.toBe(0);
+    expect(connections).toBe(0);
+    expect(result.ms).toBeLessThan(10_000);
   }, 60_000);
 
   it("never follows an HLS playlist named .png", async () => {

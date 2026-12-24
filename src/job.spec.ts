@@ -38,7 +38,12 @@ describe("newJob", () => {
       updatedAt: 1000,
       expiresAt: null,
       error: null,
+      music: null,
     });
+  });
+
+  it("keeps the song a job names", () => {
+    expect(newJob(ID, 3, 1000, "ogg").music).toBe("ogg");
   });
 
   it("takes ids made by crypto.randomUUID", () => {

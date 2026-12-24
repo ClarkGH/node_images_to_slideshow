@@ -1,7 +1,7 @@
 /* The job routes. For now: POST /jobs, which takes the frames and queues
  * a render. The status and video routes arrive in 2.5. */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { type Request, type Response, Router } from "express";
@@ -12,9 +12,11 @@ import {
   type Health,
   type JobCreated,
   type JobStatusResponse,
+  MUSIC_FIELD,
 } from "./contract.ts";
 import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
+import { sniffAudio, type AudioType } from "./music.ts";
 import { fileNameFor } from "./names.ts";
 import { jobPaths } from "./paths.ts";
 import { type JobQueue } from "./queue.ts";
@@ -49,8 +51,21 @@ export const toStatusResponse = (job: Job): JobStatusResponse => ({
   expiresAt: job.expiresAt,
 });
 
+/* Enough of a song to tell its type (sniffAudio). */
+const readHead = async (file: string): Promise<Uint8Array> => {
+  const handle = await open(file, "r");
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4), 0, 4, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+};
+
 /* Room for each part's multipart headers on top of the images. */
 const PART_OVERHEAD_BYTES = 1024;
+
+
 
 const send = (res: Response, rejection: Rejection) => {
   const { status, code, index } = rejection;
@@ -75,10 +90,11 @@ const receive = (
         filename: (_req, _file, done) => done(null, `upload-${randomUUID()}`),
       }),
       limits: {
-        files: limits.maxFrames,
-        parts: limits.maxFrames,
+        /* + 1: the song. Its own size is checked once it's in. */
+        files: limits.maxFrames + 1,
+        parts: limits.maxFrames + 1,
         fields: 0,
-        fileSize: limits.maxImageBytes,
+        fileSize: Math.max(limits.maxImageBytes, limits.maxMusicBytes),
         fieldNameSize: 32,
       },
     }).any()(req, res, (error: unknown) => {
@@ -98,6 +114,14 @@ const placeFrames = async (
     files.map((file) => file.fieldname), limits.maxFrames);
   if (!fields.ok) return fields;
 
+  // multer's cap is the larger of the image and song limits, so each
+  // image's own limit is checked here, before the total.
+  const tooBig = files.findIndex((file) => file.size > limits.maxImageBytes);
+  if (tooBig !== -1) {
+    return { status: 413, code: "image_too_large",
+      index: fields.indexes[tooBig] ?? 0 };
+  }
+
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total > limits.maxTotalBytes) {
     return { status: 413, code: "total_too_large" };
@@ -113,6 +137,26 @@ const placeFrames = async (
   return files.length;
 };
 
+/* The song, if one was sent: checked by its bytes and saved under the
+ * server's name for its real type. Returns that type, null for none, or
+ * a rejection. */
+const placeMusic = async (
+  songs: Express.Multer.File[],
+  names: Record<AudioType, string>,
+  limits: Limits,
+): Promise<Rejection | AudioType | null> => {
+  const [song, ...extra] = songs;
+  if (song === undefined) return null;
+  if (extra.length > 0) return { status: 400, code: "bad_request" };
+  if (song.size > limits.maxMusicBytes) {
+    return { status: 413, code: "music_too_large" };
+  }
+  const type = sniffAudio(await readHead(song.path));
+  if (type === null) return { status: 400, code: "unsupported_music" };
+  await rename(song.path, names[type]);
+  return type;
+};
+
 export const jobsRouter = ({
   store,
   queue,
@@ -122,8 +166,8 @@ export const jobsRouter = ({
   limits = LIMITS,
 }: JobsContext): Router => {
   const router = Router();
-  const uploadLimit = limits.maxTotalBytes +
-    limits.maxFrames * PART_OVERHEAD_BYTES;
+  const uploadLimit = limits.maxTotalBytes + limits.maxMusicBytes +
+    (limits.maxFrames + 1) * PART_OVERHEAD_BYTES;
 
   /* Cheap refusals first, before a byte of upload is read: wrong kind of
    * body, declared too big, or nowhere to queue it. Then the upload goes
@@ -162,11 +206,23 @@ export const jobsRouter = ({
           if (isServerError(error)) throw error;
           return uploadRejection(error);
         });
-      outcome = Array.isArray(files)
-        ? await placeFrames(files, paths.frames, limits)
-        : files;
+      let music: AudioType | null = null;
+      if (!Array.isArray(files)) {
+        outcome = files;
+      } else {
+        const songs = files.filter((file) => file.fieldname === MUSIC_FIELD);
+        const song = await placeMusic(songs, paths.music, limits);
+        if (song !== null && typeof song === "object") {
+          outcome = song;
+        } else {
+          music = song;
+          outcome = await placeFrames(
+            files.filter((file) => file.fieldname !== MUSIC_FIELD),
+            paths.frames, limits);
+        }
+      }
       if (typeof outcome === "number") {
-        await store.create(newJob(id, outcome, now()));
+        await store.create(newJob(id, outcome, now(), music));
         // The queue may have filled while the frames uploaded.
         if (!(await queue.enqueue(id))) {
           await store.delete(id);

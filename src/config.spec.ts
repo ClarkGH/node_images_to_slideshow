@@ -15,7 +15,8 @@ describe("readConfig defaults", () => {
       renderTimeoutMs: DEFAULTS.renderTimeoutSeconds * 1000,
       allowedOrigin: "http://localhost:3000",
       ffmpegPath: "ffmpeg",
-      musicDir: null,
+      maxFrames: 30,
+      canvas: { width: 640, height: 360 },
     });
   });
 
@@ -169,25 +170,30 @@ describe("FFMPEG_PATH", () => {
   });
 });
 
-describe("MUSIC_DIR", () => {
-  it.each([["unset", undefined], ["blank", "  "]])(
-    "turns music off when %s",
-    (_, raw) => {
-      expect(readConfig({ MUSIC_DIR: raw }).musicDir).toBeNull();
+
+describe("MAX_FRAMES", () => {
+  it.each([["1", 1], ["150", 150], ["999", 999]])("reads %j", (raw, n) => {
+    expect(readConfig({ MAX_FRAMES: raw }).maxFrames).toBe(n);
+  });
+
+  it.each(["0", "1000", "-5", "12.5", "lots"])("refuses %j", (raw) => {
+    expect(() => readConfig({ MAX_FRAMES: raw }))
+      .toThrow(`MAX_FRAMES must be a whole number 1-999, got "${raw}"`);
+  });
+});
+
+describe("VIDEO_SIZE", () => {
+  it.each([
+    ["640x360", 640, 360], ["1280x720", 1280, 720], [" 1920x1080 ", 1920, 1080],
+  ])("reads %j", (raw, width, height) => {
+    expect(readConfig({ VIDEO_SIZE: raw }).canvas).toEqual({ width, height });
+  });
+
+  it.each(["720p", "1281x720", "1280X720", "1280x721"])(
+    "refuses %j, naming the presets",
+    (raw) => {
+      expect(() => readConfig({ VIDEO_SIZE: raw }))
+        .toThrow("VIDEO_SIZE must be one of 640x360, 1280x720, 1920x1080");
     },
   );
-
-  it("accepts an absolute folder, tidied", () => {
-    expect(readConfig({ MUSIC_DIR: " /home/me/Music/../Music/ " }).musicDir)
-      .toBe("/home/me/Music");
-  });
-
-  it.each([
-    ["a relative path", "Music"],
-    ["a dot path", "./Music"],
-    ["a home shortcut (the shell expands it, not us)", "~/Music"],
-  ])("refuses %s", (_, raw) => {
-    expect(() => readConfig({ MUSIC_DIR: raw }))
-      .toThrow(`MUSIC_DIR must be an absolute folder, got "${raw}"`);
-  });
 });

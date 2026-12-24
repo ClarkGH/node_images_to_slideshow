@@ -4,7 +4,7 @@
   "main": "src/server.ts",
   "repository": "git@github.com:ClarkGH/node_images_to_slideshow.git",
   "scripts": {
-    "start": "node src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
     "test": "vitest run",
     "typecheck": "tsc",
     "lint": "eslint .",

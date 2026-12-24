@@ -5,6 +5,9 @@
 import os from "node:os";
 import path from "node:path";
 
+import { MAX_FRAMES } from "./limits.ts";
+import { CANVAS, type Canvas } from "./renderArgs.ts";
+
 export type Config = {
   port: number;
   /* Where each job's folder lives. */
@@ -18,8 +21,10 @@ export type Config = {
   /* The one browser origin allowed to call the API (CORS). */
   allowedOrigin: string;
   ffmpegPath: string;
-  /* The folder of the user's own songs; null turns music off. */
-  musicDir: string | null;
+  /* Photos one slideshow may hold. */
+  maxFrames: number;
+  /* The video's size; every photo is fit onto it. */
+  canvas: Canvas;
 };
 
 /* 4000, not 3000: Shotlify's dev server has 3000. */
@@ -32,6 +37,18 @@ export const DEFAULTS = {
   renderTimeoutSeconds: 2 * 60,
   allowedOrigin: "http://localhost:3000",
   ffmpegPath: "ffmpeg",
+  maxFrames: MAX_FRAMES,
+  canvas: CANVAS,
+};
+
+/* Frame field names have three digits (contract.ts): 000-999. */
+export const MAX_FRAMES_CEILING = 999;
+
+/* Presets, not any WxH: 16:9 with even sides, which x264 needs. */
+export const VIDEO_SIZES: Record<string, Canvas> = {
+  "640x360": { width: 640, height: 360 },
+  "1280x720": { width: 1280, height: 720 },
+  "1920x1080": { width: 1920, height: 1080 },
 };
 
 /* A whole number in [min, max], or `fallback` when unset or blank. */
@@ -108,15 +125,15 @@ const readFfmpegPath = (env: NodeJS.ProcessEnv): string => {
   return raw;
 };
 
-/* Absolute, so the songs offered don't depend on where the server was
- * started. Local only: hosted renders leave it unset. */
-const readMusicDir = (env: NodeJS.ProcessEnv): string | null => {
-  const raw = env.MUSIC_DIR?.trim();
-  if (!raw) return null;
-  if (!path.isAbsolute(raw)) {
-    throw new Error(`MUSIC_DIR must be an absolute folder, got "${raw}"`);
+const readVideoSize = (env: NodeJS.ProcessEnv): Canvas => {
+  const raw = env.VIDEO_SIZE?.trim();
+  if (!raw) return DEFAULTS.canvas;
+  const canvas = VIDEO_SIZES[raw];
+  if (!canvas) {
+    throw new Error(`VIDEO_SIZE must be one of ` +
+      `${Object.keys(VIDEO_SIZES).join(", ")}, got "${raw}"`);
   }
-  return path.resolve(raw);
+  return canvas;
 };
 
 export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
@@ -131,5 +148,7 @@ export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
       DEFAULTS.renderTimeoutSeconds, 1, 3600) * 1000,
   allowedOrigin: readOrigin(env),
   ffmpegPath: readFfmpegPath(env),
-  musicDir: readMusicDir(env),
+  maxFrames: wholeNumber(env, "MAX_FRAMES", DEFAULTS.maxFrames, 1,
+    MAX_FRAMES_CEILING),
+  canvas: readVideoSize(env),
 });

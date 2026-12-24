@@ -27,7 +27,14 @@ Every setting comes from an environment variable and has a safe local default (t
 | `QUEUE_CAP` | How many jobs may wait while one renders; past it, uploads get `503 queue_full` | A whole number; `0` means one job at a time and none waiting |
 | `RENDER_TIMEOUT_SECONDS` | How long a render may run before it's stopped (`render_timeout`) | A whole number of seconds |
 | `FFMPEG_PATH` | Which ffmpeg to run | A command name found on the `PATH` (the default is `ffmpeg`), or an absolute path |
-| `MUSIC_DIR` | A folder of your own songs to pick from (local use) | An absolute folder that must exist when the server starts. Unset means no music |
+| `MAX_FRAMES` | How many frames one slideshow may have; past it, uploads get `413 too_many_images` | A whole number, 1–999 |
+| `VIDEO_SIZE` | The video's width and height | One of `640x360`, `1280x720` or `1920x1080` |
+
+`pnpm start` also reads a `.env` file in the project folder, if there is one (it's gitignored), so local settings can live there instead of on the command line. One `NAME=value` per line:
+
+```bash
+VIDEO_SIZE=1280x720
+```
 
 ## Running it with Shotlify locally
 

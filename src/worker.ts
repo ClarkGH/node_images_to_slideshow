@@ -9,10 +9,11 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
-import { fail, finish, startRendering } from "./job.ts";
+import { fail, finish, type Job, startRendering } from "./job.ts";
 import { jobPaths } from "./paths.ts";
 import { type JobQueue } from "./queue.ts";
 import { type Render } from "./render.ts";
+import { type Music } from "./renderArgs.ts";
 import { type JobStore } from "./store.ts";
 
 export type WorkerDeps = {
@@ -52,6 +53,12 @@ export const startWorker = ({
   let draining: Promise<void> | null = null;
   let stopped = false;
 
+  /* A missing song file makes ffmpeg fail: render_failed, never a
+   * silent video. */
+  const musicFor = (job: Job): Music | null =>
+    job.music === null ? null
+      : { file: jobPaths(jobsDir, job.id).music[job.music], type: job.music };
+
   const renderOne = async (id: string) => {
     const queued = await store.get(id);
     if (!queued) return; // removed while it waited
@@ -73,7 +80,8 @@ export const startWorker = ({
     const started = now();
     info(`job ${id} rendering ${frames.length} frame(s)`);
     try {
-      await render(frames, paths.video, controller.signal);
+      const music = musicFor(queued);
+      await render(frames, paths.video, controller.signal, music);
       await store.save(finish(rendering, now(), ttlMs));
       info(`job ${id} done in ${now() - started}ms`);
     } catch (error) {

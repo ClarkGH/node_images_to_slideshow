@@ -83,6 +83,8 @@ describe("uploadRejection", () => {
   it("leaves the index out when the too-big field isn't a frame", () => {
     expect(uploadRejection(new multer.MulterError("LIMIT_FILE_SIZE",
       "photo"))).toEqual({ status: 413, code: "image_too_large" });
+    expect(uploadRejection(new multer.MulterError("LIMIT_FILE_SIZE",
+      "music"))).toEqual({ status: 413, code: "music_too_large" });
   });
 
   it.each(["LIMIT_FILE_COUNT", "LIMIT_PART_COUNT"] as const)(
@@ -111,3 +113,4 @@ describe("retryAfterSeconds", () => {
     expect(retryAfterSeconds(-5)).toBe(1);
   });
 });
+

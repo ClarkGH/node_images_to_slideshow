@@ -1,7 +1,7 @@
 /* Rules for a POST /jobs upload that don't need the files' contents:
  * which frame each part is, and what multer's own limit errors mean.
  * Pure. Every rejection is a contract error code. */
-import { type ErrorCode, frameIndex } from "./contract.ts";
+import { type ErrorCode, frameIndex, MUSIC_FIELD } from "./contract.ts";
 
 export type Rejection = { status: number; code: ErrorCode; index?: number };
 
@@ -54,6 +54,7 @@ export const uploadRejection = (error: unknown): Rejection => {
 
   switch (code) {
     case "LIMIT_FILE_SIZE": {
+      if (field === MUSIC_FIELD) return reject(413, "music_too_large");
       const index = field === undefined ? null : frameIndex(field);
       return reject(413, "image_too_large", index ?? undefined);
     }

@@ -141,6 +141,138 @@ describe("POST /jobs", () => {
     });
   });
 
+  describe("with a song", () => {
+    const OGG = Buffer.from([0x4f, 0x67, 0x67, 0x53, 0, 0, 0, 0]);
+    const MP3 = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+
+    const withSong = (
+      app: ReturnType<typeof createApp>,
+      song: Buffer,
+      name = "lullaby.ogg",
+    ) => request(app).post("/jobs")
+      .attach("music", song, name).attach("frame-000", jpeg, "a.jpg");
+
+    it("saves the song beside the frames, under its real type", async () => {
+      const { app, store } = setup();
+
+      const response = await withSong(app, OGG, "../../evil.mp3");
+
+      expect(response.status).toBe(202);
+      const { id } = JobCreated.parse(response.body);
+      expect(await store.get(id))
+        .toMatchObject({ music: "ogg", frameCount: 1 });
+      const paths = jobPaths(jobsDir, id);
+      expect(await readFile(paths.music.ogg)).toEqual(OGG);
+      expect(await readdir(paths.frames)).toEqual(["0001.jpg"]);
+    });
+
+    it("takes the song after the frames too", async () => {
+      const { app, store } = setup();
+
+      const response = await request(app).post("/jobs")
+        .attach("frame-000", jpeg, "a.jpg").attach("music", MP3, "x.mp3");
+
+      const { id } = JobCreated.parse(response.body);
+      expect(await store.get(id)).toMatchObject({ music: "mp3" });
+    });
+
+    it("has no song when none is sent", async () => {
+      const { app, store } = setup();
+
+      const response = await upload(app, [["frame-000", jpeg, "a.jpg"]]);
+
+      const { id } = JobCreated.parse(response.body);
+      expect(await store.get(id)).toMatchObject({ music: null });
+    });
+
+    it("refuses a file that isn't MP3 or Ogg by its bytes", async () => {
+      const { app, store } = setup();
+
+      const response = await withSong(app, Buffer.from("#EXTM3U\n"),
+        "playlist.mp3");
+
+      await expectRefused(response, store, 400,
+        { error: "unsupported_music" });
+    });
+
+    it("refuses two songs as bad_request", async () => {
+      const { app, store } = setup();
+
+      const response = await request(app).post("/jobs")
+        .attach("music", OGG, "a.ogg").attach("music", MP3, "b.mp3")
+        .attach("frame-000", jpeg, "a.jpg");
+
+      await expectRefused(response, store, 400, { error: "bad_request" });
+    });
+
+    it("refuses a song with no frames as no_images", async () => {
+      const { app, store } = setup();
+
+      const response = await request(app).post("/jobs")
+        .attach("music", OGG, "a.ogg");
+
+      await expectRefused(response, store, 400, { error: "no_images" });
+    });
+
+    it("refuses a text field as bad_request, music included", async () => {
+      const { app, store } = setup();
+
+      const response = await request(app).post("/jobs")
+        .field("music", "lullaby.ogg").attach("frame-000", jpeg, "a.jpg");
+
+      await expectRefused(response, store, 400, { error: "bad_request" });
+    });
+
+    describe("with small limits", () => {
+      const small: Limits = {
+        maxFrames: 2, maxImageBytes: 1000, maxTotalBytes: 1500,
+        maxPixels: LIMITS.maxPixels, maxMusicBytes: 1200,
+      };
+      const big = (head: Buffer, bytes: number) =>
+        Buffer.concat([head, Buffer.alloc(bytes - head.length)]);
+
+      it("refuses a song over its limit as music_too_large", async () => {
+        const { app, store } = setup({ limits: small });
+
+        const response = await withSong(app, big(OGG, 1201));
+
+        await expectRefused(response, store, 413,
+          { error: "music_too_large" });
+      });
+
+      it("lets a song pass that's bigger than an image may be", async () => {
+        const { app } = setup({ limits: small });
+
+        const response = await withSong(app, big(OGG, 1100));
+
+        expect(response.status).toBe(202);
+      });
+
+      it("still refuses an image over its own, smaller limit", async () => {
+        const { app, store } = setup({ limits: small });
+
+        const response = await upload(app, [
+          ["frame-000", Buffer.concat([jpeg, Buffer.alloc(1100 - jpeg.length)]),
+            "a.jpg"],
+        ]);
+
+        await expectRefused(response, store, 413,
+          { error: "image_too_large", index: 0 });
+      });
+
+      it("counts the song apart from the frames' total", async () => {
+        const { app } = setup({ limits: small });
+
+        const response = await request(app).post("/jobs")
+          .attach("music", big(OGG, 1100), "a.ogg")
+          .attach("frame-000", jpeg, "a.jpg")
+          .attach("frame-001", png, "b.png");
+
+        expect(response.status).toBe(202);
+      });
+    });
+  });
+
   describe("refusing, and leaving nothing behind", () => {
     it("refuses a JSON body with 415 unsupported_body", async () => {
       const { app, store } = setup();
@@ -224,7 +356,7 @@ describe("POST /jobs", () => {
     describe("with small limits", () => {
       const small: Limits = {
         maxFrames: 2, maxImageBytes: 1000, maxTotalBytes: 1500,
-        maxPixels: LIMITS.maxPixels,
+        maxPixels: LIMITS.maxPixels, maxMusicBytes: 1200,
       };
       const padded = (bytes: number) => {
         const buffer = Buffer.alloc(bytes);

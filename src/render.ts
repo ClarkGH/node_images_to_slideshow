@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { type RunFfmpeg } from "./ffmpeg.ts";
 import {
-  buildFitArgs, buildRenderArgs, type Canvas, type Timing,
+  buildFitArgs, buildRenderArgs, type Canvas, type Music, type Timing,
 } from "./renderArgs.ts";
 
 /* Resolves once `output` is written; rejects if the render fails or
@@ -11,6 +11,7 @@ export type Render = (
   images: string[],
   output: string,
   signal?: AbortSignal,
+  music?: Music | null,
 ) => Promise<void>;
 
 export const fittedName = (index: number): string =>
@@ -21,7 +22,7 @@ export const fittedName = (index: number): string =>
 export const createRender = (
   { run, canvas, timing }: { run: RunFfmpeg; canvas: Canvas; timing: Timing },
 ): Render =>
-  async (images, output, signal) => {
+  async (images, output, signal, music = null) => {
     const dir = path.dirname(output);
     const fitted: string[] = [];
     for (const [i, image] of images.entries()) {
@@ -30,6 +31,8 @@ export const createRender = (
       await run(buildFitArgs(image, file, canvas), signal);
       fitted.push(file);
     }
-    await run(buildRenderArgs({ frames: fitted, output, canvas, timing }),
-      signal);
+    await run(
+      buildRenderArgs({ frames: fitted, output, canvas, timing, music }),
+      signal,
+    );
   };

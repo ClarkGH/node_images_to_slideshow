@@ -31,6 +31,14 @@ curl -F frame-000=@first.png -F frame-001=@second.jpg http://localhost:4000/jobs
 
 The response also has a `Location: /jobs/<id>` header.
 
+### A song (optional)
+
+Add one more file named `music`, MP3 or Ogg, to give the video a soundtrack. Its bytes decide its type, like the frames. A short song loops to fill the video, and the end fades out. Without one, the video is silent.
+
+```bash
+curl -F frame-000=@first.png -F frame-001=@second.jpg -F music=@song.mp3 http://localhost:4000/jobs
+```
+
 ## GET /jobs/:id
 
 ```json
@@ -64,15 +72,17 @@ Every error is `{ "error": "<code>" }`, plus `"index"` (the frame, counting from
 
 | Status | Code | Meaning |
 |---|---|---|
-| 400 | `bad_request` | Not a usable upload (a part that isn't `frame-NNN`, a text field, a broken body) |
+| 400 | `bad_request` | Not a usable upload (a part that isn't `frame-NNN` or `music`, more than one song, a text field, a broken body) |
 | 400 | `no_images` | No frames at all |
 | 400 | `invalid_order` | The frame names have a gap or a repeat |
 | 400 | `unsupported_type` | A frame isn't a PNG or JPEG (`index` says which) |
 | 400 | `unreadable_header` | A frame's header is broken (`index`) |
+| 400 | `unsupported_music` | The song isn't an MP3 or Ogg |
 | 413 | `too_many_images` | More frames than allowed |
 | 413 | `image_too_large` | One frame is too big (`index`) |
 | 413 | `total_too_large` | All the frames together are too big |
 | 413 | `too_many_pixels` | A frame's picture is too large, read from its header (`index`) |
+| 413 | `music_too_large` | The song is too big |
 | 415 | `unsupported_body` | The body isn't `multipart/form-data` |
 | 404 | `not_found` | No such job, it expired, or (for the video) it failed: there will never be a video |
 | 409 | `not_ready` | The video isn't made yet; keep polling |

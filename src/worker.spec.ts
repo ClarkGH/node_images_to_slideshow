@@ -302,3 +302,56 @@ describe("startWorker", () => {
       expect(render).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("startWorker with music", () => {
+  let jobsDir: string;
+
+  beforeEach(async () => {
+    jobsDir = await mkdtemp(path.join(os.tmpdir(), "worker-music-"));
+  });
+
+  afterEach(async () => {
+    await rm(jobsDir, { recursive: true, force: true });
+  });
+
+  const run = async (music: "mp3" | "ogg" | null) => {
+    const store = createMemoryStore();
+    const queue = createMemoryQueue(5);
+    const render = vi.fn<Render>(() => Promise.resolve());
+    const worker = startWorker({
+      store, queue, render, jobsDir, ttlMs: TTL, renderTimeoutMs: 5000,
+      log: () => undefined, info: () => undefined,
+    });
+    const { frames } = jobPaths(jobsDir, A);
+    await mkdir(frames, { recursive: true });
+    await writeFile(path.join(frames, "0001.jpg"), "x");
+    await store.create(newJob(A, 1, 0, music));
+    await queue.enqueue(A);
+    worker.kick();
+    await worker.idle();
+    return { job: await store.get(A), render };
+  };
+
+  it("hands the render the job's song and its type", async () => {
+    const { job, render } = await run("ogg");
+
+    expect(job?.status).toBe("done");
+    expect(render.mock.calls[0]?.[3]).toEqual({
+      file: jobPaths(jobsDir, A).music.ogg, type: "ogg",
+    });
+  });
+
+  it("renders silent when the job has no song", async () => {
+    const { render } = await run(null);
+
+    expect(render.mock.calls[0]?.[3]).toBeNull();
+  });
+
+  it("never lists the song as a frame", async () => {
+    const { render } = await run("mp3");
+
+    expect(render.mock.calls[0]?.[0]).toEqual([
+      path.join(jobPaths(jobsDir, A).frames, "0001.jpg"),
+    ]);
+  });
+});

@@ -11,6 +11,7 @@
  * record's shape on the way through. */
 
 import { type FailureCode, JOB_ID, type JobStatus } from "./contract.ts";
+import { type AudioType } from "./music.ts";
 
 /* The statuses and failure codes are the contract's (contract.ts), so
  * what's stored and what clients are told can't disagree. */
@@ -27,6 +28,9 @@ export type Job = {
   expiresAt: number | null;
   /* Set only when status is "failed". */
   error: FailureCode | null;
+  /* The uploaded song's type (it's saved as JobPaths.music[type]); null
+   * for a silent video. */
+  music: AudioType | null;
 };
 
 export class InvalidTransition extends Error {
@@ -41,7 +45,12 @@ export class InvalidTransition extends Error {
  * a path or a lookup. */
 export const isJobId = (text: string): boolean => JOB_ID.test(text);
 
-export const newJob = (id: string, frameCount: number, now: number): Job => {
+export const newJob = (
+  id: string,
+  frameCount: number,
+  now: number,
+  music: AudioType | null = null,
+): Job => {
   if (!isJobId(id)) throw new Error(`newJob: "${id}" isn't a job id`);
   if (!Number.isInteger(frameCount) || frameCount < 1) {
     throw new Error(`newJob: frameCount must be at least 1, got ${frameCount}`);
@@ -54,6 +63,7 @@ export const newJob = (id: string, frameCount: number, now: number): Job => {
     updatedAt: now,
     expiresAt: null,
     error: null,
+    music,
   };
 };
 

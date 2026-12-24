@@ -8,12 +8,15 @@ export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 /* Read from the image header before decoding, so a small file that
  * unpacks to a huge picture (a decompression bomb) is refused early. */
 export const MAX_PIXELS = 50_000_000;
+/* One song. A five-minute MP3 at the highest common bitrate is ~12 MB. */
+export const MAX_MUSIC_BYTES = 25 * 1024 * 1024;
 
 export type Limits = {
   maxFrames: number;
   maxImageBytes: number;
   maxTotalBytes: number;
   maxPixels: number;
+  maxMusicBytes: number;
 };
 
 /* The real limits. Validation takes a Limits so specs can use small ones
@@ -23,4 +26,5 @@ export const LIMITS: Limits = {
   maxImageBytes: MAX_IMAGE_BYTES,
   maxTotalBytes: MAX_TOTAL_BYTES,
   maxPixels: MAX_PIXELS,
+  maxMusicBytes: MAX_MUSIC_BYTES,
 };

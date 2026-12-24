@@ -11,15 +11,12 @@ import express, {
 
 import { DEFAULTS } from "./config.ts";
 import { type JobsContext, jobsRouter } from "./jobs.ts";
-import { musicRouter } from "./musicRoutes.ts";
 
 type AppOptions = {
   /* The job store, queue and worker hookup; server.ts builds these. */
   jobs: JobsContext;
   /* The one browser origin allowed to call the API (config). */
   allowedOrigin?: string;
-  /* The folder of the user's songs (config); null or unset: no /music. */
-  musicDir?: string | null;
 };
 
 /* On every response. no-store: videos and statuses are personal and
@@ -35,7 +32,6 @@ const SECURITY_HEADERS = {
 export const createApp = ({
   jobs,
   allowedOrigin = DEFAULTS.allowedOrigin,
-  musicDir = null,
 }: AppOptions): Express => {
   const app = express();
   app.disable("x-powered-by");
@@ -53,7 +49,6 @@ export const createApp = ({
     next();
   });
   app.use(jobsRouter(jobs));
-  if (musicDir !== null) app.use(musicRouter(musicDir));
 
   /* Anything no route answered: the contract's JSON, not Express's HTML
    * page (which echoes the path back). */
