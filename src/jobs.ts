@@ -16,7 +16,12 @@ import {
 } from "./contract.ts";
 import { isExpired, isJobId, type Job, newJob } from "./job.ts";
 import { type Limits, LIMITS } from "./limits.ts";
-import { sniffAudio, type AudioType } from "./music.ts";
+import {
+  type AudioType,
+  id3TagLength,
+  SNIFF_BYTES,
+  sniffAudio,
+} from "./music.ts";
 import { fileNameFor } from "./names.ts";
 import { jobPaths } from "./paths.ts";
 import { type JobQueue } from "./queue.ts";
@@ -51,12 +56,18 @@ export const toStatusResponse = (job: Job): JobStatusResponse => ({
   expiresAt: job.expiresAt,
 });
 
-/* Enough of a song to tell its type (sniffAudio). */
-const readHead = async (file: string): Promise<Uint8Array> => {
+/* The bytes where a song's audio starts, past any ID3 tag (sniffAudio). */
+const readAudioStart = async (file: string): Promise<Uint8Array> => {
   const handle = await open(file, "r");
-  try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4), 0, 4, 0);
+  const read = async (at: number, length: number) => {
+    const { buffer, bytesRead } =
+      await handle.read(Buffer.alloc(length), 0, length, at);
     return buffer.subarray(0, bytesRead);
+  };
+  try {
+    const head = await read(0, SNIFF_BYTES);
+    const tag = id3TagLength(head);
+    return tag === 0 ? head : await read(tag, SNIFF_BYTES);
   } finally {
     await handle.close();
   }
@@ -151,7 +162,7 @@ const placeMusic = async (
   if (song.size > limits.maxMusicBytes) {
     return { status: 413, code: "music_too_large" };
   }
-  const type = sniffAudio(await readHead(song.path));
+  const type = sniffAudio(await readAudioStart(song.path));
   if (type === null) return { status: 400, code: "unsupported_music" };
   await rename(song.path, names[type]);
   return type;

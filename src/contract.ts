@@ -91,6 +91,10 @@ export type Health = z.infer<typeof Health>;
 /* The optional file field with the song, MP3 or Ogg. It loops to fill
  * the video and fades out at the end. */
 export const MUSIC_FIELD = "music";
+/* Here, not in limits.ts, so Shotlify can refuse a big song before
+ * uploading it. A five-minute MP3 at the highest common bitrate is
+ * ~12 MB. */
+export const MAX_MUSIC_BYTES = 25 * 1024 * 1024;
 
 /* Multipart field names: one file per frame, its position in the name,
  * so order never depends on how parts arrive. frame-000, frame-001, … */

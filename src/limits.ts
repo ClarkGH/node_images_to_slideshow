@@ -1,3 +1,5 @@
+import { MAX_MUSIC_BYTES } from "./contract.ts";
+
 /* What one request may hold. Decided 2026-11-27; the frame count was
  * kept after slice 6 measured render memory and time per frame. */
 export const MAX_FRAMES = 30;
@@ -8,8 +10,6 @@ export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 /* Read from the image header before decoding, so a small file that
  * unpacks to a huge picture (a decompression bomb) is refused early. */
 export const MAX_PIXELS = 50_000_000;
-/* One song. A five-minute MP3 at the highest common bitrate is ~12 MB. */
-export const MAX_MUSIC_BYTES = 25 * 1024 * 1024;
 
 export type Limits = {
   maxFrames: number;

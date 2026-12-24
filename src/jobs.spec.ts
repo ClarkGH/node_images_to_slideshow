@@ -142,8 +142,19 @@ describe("POST /jobs", () => {
   });
 
   describe("with a song", () => {
-    const OGG = Buffer.from([0x4f, 0x67, 0x67, 0x53, 0, 0, 0, 0]);
-    const MP3 = Buffer.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+    const OGG = Buffer.concat([
+      Buffer.from("OggS"), Buffer.alloc(22), Buffer.from([1, 30]),
+      Buffer.from("\x01vorbis"), Buffer.alloc(23),
+    ]);
+    /* The tag is longer than one sniff read, so the route must skip it. */
+    const id3 = (body: number) => Buffer.concat([
+      Buffer.from("ID3"), Buffer.from([4, 0, 0, 0, 0, body >> 7, body & 0x7f]),
+      Buffer.alloc(body),
+    ]);
+    const MP3 =
+      Buffer.concat([id3(600), Buffer.from([0xff, 0xfb, 0x90, 0x64])]);
+    const TAGGED_AAC =
+      Buffer.concat([id3(600), Buffer.from([0xff, 0xf1, 0x50, 0x80])]);
 
     const withSong = (
       app: ReturnType<typeof createApp>,
@@ -190,6 +201,15 @@ describe("POST /jobs", () => {
 
       const response = await withSong(app, Buffer.from("#EXTM3U\n"),
         "playlist.mp3");
+
+      await expectRefused(response, store, 400,
+        { error: "unsupported_music" });
+    });
+
+    it("refuses an AAC file behind an ID3 tag", async () => {
+      const { app, store } = setup();
+
+      const response = await withSong(app, TAGGED_AAC, "song.mp3");
 
       await expectRefused(response, store, 400,
         { error: "unsupported_music" });
