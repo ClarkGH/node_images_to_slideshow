@@ -9,6 +9,8 @@
  *   GET  /jobs/:id        → 200 JobStatusResponse
  *   GET  /jobs/:id/video  → 200/206 video/mp4 (?download=1 to save it)
  *   GET  /health          → 200 Health
+ *   GET  /music           → 200 MusicList; 404 when music is off
+ *                           (hosted: songs are local only)
  * Any other answer has an ErrorResponse body. */
 import { z } from "zod";
 
@@ -75,6 +77,16 @@ export const Health = z.object({
   queueDepth: z.int().nonnegative(),
 });
 
+/* A song in the API's music folder. A job names it by id. */
+export const Track = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+
+export const MusicList = z.object({
+  tracks: z.array(Track),
+});
+
 export type JobStatus = z.infer<typeof JobStatus>;
 export type FailureCode = z.infer<typeof FailureCode>;
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -82,6 +94,8 @@ export type JobCreated = z.infer<typeof JobCreated>;
 export type JobStatusResponse = z.infer<typeof JobStatusResponse>;
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 export type Health = z.infer<typeof Health>;
+export type Track = z.infer<typeof Track>;
+export type MusicList = z.infer<typeof MusicList>;
 
 /* Multipart field names: one file per frame, its position in the name,
  * so order never depends on how parts arrive. frame-000, frame-001, … */
@@ -101,7 +115,7 @@ export const contractSchemas = (): z.core.$ZodRegistry<{ id: string }> => {
   const registry = z.registry<{ id: string }>();
   const named = {
     JobId, JobStatus, FailureCode, ErrorCode,
-    JobCreated, JobStatusResponse, ErrorResponse, Health,
+    JobCreated, JobStatusResponse, ErrorResponse, Health, Track, MusicList,
   };
   for (const [id, schema] of Object.entries(named)) {
     registry.add(schema, { id });

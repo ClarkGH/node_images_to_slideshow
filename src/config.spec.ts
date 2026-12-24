@@ -15,6 +15,7 @@ describe("readConfig defaults", () => {
       renderTimeoutMs: DEFAULTS.renderTimeoutSeconds * 1000,
       allowedOrigin: "http://localhost:3000",
       ffmpegPath: "ffmpeg",
+      musicDir: null,
     });
   });
 
@@ -165,5 +166,28 @@ describe("FFMPEG_PATH", () => {
   ])("refuses %s", (_, raw) => {
     expect(() => readConfig({ FFMPEG_PATH: raw }))
       .toThrow("FFMPEG_PATH must be a command name or an absolute path");
+  });
+});
+
+describe("MUSIC_DIR", () => {
+  it.each([["unset", undefined], ["blank", "  "]])(
+    "turns music off when %s",
+    (_, raw) => {
+      expect(readConfig({ MUSIC_DIR: raw }).musicDir).toBeNull();
+    },
+  );
+
+  it("accepts an absolute folder, tidied", () => {
+    expect(readConfig({ MUSIC_DIR: " /home/me/Music/../Music/ " }).musicDir)
+      .toBe("/home/me/Music");
+  });
+
+  it.each([
+    ["a relative path", "Music"],
+    ["a dot path", "./Music"],
+    ["a home shortcut (the shell expands it, not us)", "~/Music"],
+  ])("refuses %s", (_, raw) => {
+    expect(() => readConfig({ MUSIC_DIR: raw }))
+      .toThrow(`MUSIC_DIR must be an absolute folder, got "${raw}"`);
   });
 });

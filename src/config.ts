@@ -18,6 +18,8 @@ export type Config = {
   /* The one browser origin allowed to call the API (CORS). */
   allowedOrigin: string;
   ffmpegPath: string;
+  /* The folder of the user's own songs; null turns music off. */
+  musicDir: string | null;
 };
 
 /* 4000, not 3000: Shotlify's dev server has 3000. */
@@ -106,6 +108,17 @@ const readFfmpegPath = (env: NodeJS.ProcessEnv): string => {
   return raw;
 };
 
+/* Absolute, so the songs offered don't depend on where the server was
+ * started. Local only: hosted renders leave it unset. */
+const readMusicDir = (env: NodeJS.ProcessEnv): string | null => {
+  const raw = env.MUSIC_DIR?.trim();
+  if (!raw) return null;
+  if (!path.isAbsolute(raw)) {
+    throw new Error(`MUSIC_DIR must be an absolute folder, got "${raw}"`);
+  }
+  return path.resolve(raw);
+};
+
 export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
   port: wholeNumber(env, "PORT", DEFAULT_PORT, 1, 65535),
   jobsDir: readJobsDir(env),
@@ -118,4 +131,5 @@ export const readConfig = (env: NodeJS.ProcessEnv): Config => ({
       DEFAULTS.renderTimeoutSeconds, 1, 3600) * 1000,
   allowedOrigin: readOrigin(env),
   ffmpegPath: readFfmpegPath(env),
+  musicDir: readMusicDir(env),
 });

@@ -13,6 +13,7 @@ import {
   JobCreated,
   JobStatus,
   JobStatusResponse,
+  MusicList,
 } from "./contract.ts";
 
 const here = (name: string) => new URL(name, import.meta.url);
@@ -111,6 +112,23 @@ describe("Health", () => {
       .toEqual({ status: "ok", queueDepth: 2 });
     expect(Health.safeParse({ status: "ok", queueDepth: -1 }).success)
       .toBe(false);
+  });
+});
+
+describe("MusicList", () => {
+  it("is a list of songs, each with an id and a name", () => {
+    const list = { tracks: [{ id: "lullaby.ogg", name: "lullaby" }] };
+
+    expect(MusicList.parse(list)).toEqual(list);
+    expect(MusicList.parse({ tracks: [] })).toEqual({ tracks: [] });
+  });
+
+  it.each([
+    ["an empty id", { tracks: [{ id: "", name: "x" }] }],
+    ["an empty name", { tracks: [{ id: "x.ogg", name: "" }] }],
+    ["no tracks field", {}],
+  ])("refuses %s", (_, body) => {
+    expect(MusicList.safeParse(body).success).toBe(false);
   });
 });
 

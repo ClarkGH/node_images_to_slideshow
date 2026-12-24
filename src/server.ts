@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { startSweeper, wipeOrphans } from "./cleanup.ts";
 import { readConfig } from "./config.ts";
 import { checkFfmpeg, createFfmpegRunner } from "./ffmpeg.ts";
+import { checkMusicDir } from "./music.ts";
 import { createMemoryQueue } from "./queue.ts";
 import { createRender } from "./render.ts";
 import { CANVAS, TIMING } from "./renderArgs.ts";
@@ -15,6 +16,7 @@ import { startWorker } from "./worker.ts";
 
 const config = readConfig(process.env);
 await checkFfmpeg(config.ffmpegPath);
+if (config.musicDir !== null) await checkMusicDir(config.musicDir);
 mkdirSync(config.jobsDir, { recursive: true });
 // Jobs live in memory, so any job folder on disk is from an earlier run.
 const orphans = await wipeOrphans(config.jobsDir);
@@ -42,6 +44,7 @@ startSweeper({ store, jobsDir: config.jobsDir });
 const app = createApp({
   jobs: { store, queue, jobsDir: config.jobsDir, kick: worker.kick },
   allowedOrigin: config.allowedOrigin,
+  musicDir: config.musicDir,
 });
 
 app.listen(config.port, () => {
